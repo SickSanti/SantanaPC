@@ -72,7 +72,7 @@ Dwa tryby czujników:
 ## Etapy
 1. **Audyt + szkielet + strumień na żywo w obu trybach**: gotowe.
 2. **Dashboard (sparkline, ostrzeżenia o throttlingu) + czarna skrzynka (bufor 2 min) + zdrowie dysków**: gotowe, przetestowane przez użytkownika 2026-12-11. Wysokie temperatury CPU pod obciążeniem to znany problem: słabe chłodzenie, użytkownik planuje kupić lepsze.
-3. **Diagnostyka: analizator BSOD (nagłówki minidumpów i zdarzenia; poziom 2 przez cdb `!analyze -v`), Kernel-Power 41, WHEA, TDR, oś stabilności, zanonimizowany raport**: kod gotowy, czeka na test użytkownika.
+3. **Diagnostyka: analizator BSOD (nagłówki minidumpów i zdarzenia; poziom 2 przez cdb `!analyze -v`), Kernel-Power 41, WHEA, TDR, oś stabilności, zanonimizowany raport**: gotowe, przetestowane przez użytkownika 2026-12-11 („elegancko działa”).
 4. Wentylatory: kalibracja, krzywe z histerezą, Mix, profile, fail-safe „Przywróć BIOS”.
 5. Pakowanie: instalator, autostart przez Harmonogram zadań z najwyższymi uprawnieniami (bez UAC przy każdym starcie).
 
