@@ -1,0 +1,230 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { CdbInfo, DumpConfig, RawEvent, SystemInfo } from '../shared/diag';
+
+/*
+  Zbieranie danych do diagnostyki — wszystko BEZ uprawnień administratora:
+   - dziennik System i Application (wevtutil, XPath, 90 dni),
+   - dane systemu i ustawienia zrzutów (jedno wywołanie PowerShell: CIM + rejestr),
+   - lokalizacja cdb.exe (WinDbg ze Sklepu albo Windows SDK).
+  Wnioski wyciąga shared/diagnose.ts.
+*/
+
+function run(file: string, args: string[], maxBuffer = 64 << 20, timeout = 60_000): Promise<string> {
+  return new Promise((resolve) => {
+    execFile(file, args, { windowsHide: true, maxBuffer, timeout }, (err, out) => resolve(err && !out ? '' : out));
+  });
+}
+
+const decode = (s: string) =>
+  s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&amp;/g, '&');
+
+export function parseEventXml(xml: string, log: RawEvent['log']): RawEvent[] {
+  const out: RawEvent[] = [];
+  for (const m of xml.matchAll(/<Event [\s\S]*?<\/Event>/g)) {
+    const e = m[0];
+    const id = Number(/<EventID[^>]*>(\d+)<\/EventID>/.exec(e)?.[1] ?? 0);
+    const provider = /<Provider Name=['"]([^'"]+)['"]/.exec(e)?.[1] ?? '';
+    const level = Number(/<Level>(\d+)<\/Level>/.exec(e)?.[1] ?? 4);
+    const time = Date.parse(/SystemTime=['"]([^'"]+)['"]/.exec(e)?.[1] ?? '');
+    const data: Record<string, string> = {};
+    const unnamed: string[] = [];
+    for (const d of e.matchAll(/<Data(?: Name=['"]([^'"]*)['"])?\s*(?:\/>|>([\s\S]*?)<\/Data>)/g)) {
+      const v = decode(d[2] ?? '');
+      if (d[1]) data[d[1]] = v;
+      else unnamed.push(v);
+    }
+    out.push({ log, id, provider, level, time, data, unnamed });
+  }
+  return out;
+}
+
+const SYSTEM_QUERY = (ms: number) =>
+  `*[System[TimeCreated[timediff(@SystemTime) <= ${ms}] and (` +
+  [
+    "(Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41)",
+    "(Provider[@Name='EventLog'] and EventID=6008)",
+    "(Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] and EventID=1001)",
+    "Provider[@Name='Microsoft-Windows-WHEA-Logger']",
+    "(Provider[@Name='disk'] and (EventID=7 or EventID=11 or EventID=51 or EventID=153))",
+    "(Provider[@Name='storahci' or @Name='stornvme' or @Name='iaStorAVC' or @Name='iaStorVD'] and (EventID=129 or EventID=11))",
+    "(Provider[@Name='Ntfs' or @Name='Microsoft-Windows-Ntfs'] and EventID=55)",
+    "(Provider[@Name='nvlddmkm' or @Name='amdkmdag' or @Name='amdwddmg' or @Name='igfx'] and (Level=1 or Level=2 or Level=3))",
+    "(Provider[@Name='Display'] and EventID=4101)",
+    "(Provider[@Name='Microsoft-Windows-Kernel-General'] and EventID=12)",
+  ].join(' or ') +
+  ')]]';
+
+const APP_QUERY = (ms: number) => `*[System[Provider[@Name='Windows Error Reporting'] and EventID=1001 and TimeCreated[timediff(@SystemTime) <= ${ms}]]]`;
+
+export async function collectEvents(days: number): Promise<RawEvent[]> {
+  const ms = days * 86_400_000;
+  const [sys, app] = await Promise.all([
+    run('wevtutil.exe', ['qe', 'System', `/q:${SYSTEM_QUERY(ms)}`, '/f:xml']),
+    run('wevtutil.exe', ['qe', 'Application', `/q:${APP_QUERY(ms)}`, '/f:xml']),
+  ]);
+  const appEvents = parseEventXml(app, 'Application').filter((e) => /LiveKernelEvent|BlueScreen/i.test(e.data.EventName ?? e.unnamed[2] ?? ''));
+  return [...parseEventXml(sys, 'System'), ...appEvents].sort((a, b) => a.time - b.time);
+}
+
+/** Czas ostatniego zdarzenia (dowolnego) w dzienniku System przed podanym momentem. */
+export async function lastEventBefore(ms: number): Promise<number | null> {
+  const iso = new Date(ms).toISOString();
+  const xml = await run('wevtutil.exe', ['qe', 'System', `/q:*[System[TimeCreated[@SystemTime<'${iso}']]]`, '/f:xml', '/rd:true', '/c:1'], 1 << 20);
+  const t = parseEventXml(xml, 'System')[0]?.time;
+  return t && Number.isFinite(t) ? t : null;
+}
+
+// ---------- system, ustawienia zrzutów, cdb (jedno wywołanie PowerShell) ----------
+
+const PS_SCRIPT = `
+$ErrorActionPreference='SilentlyContinue'
+$os=Get-CimInstance Win32_OperatingSystem
+$cpu=Get-CimInstance Win32_Processor | Select-Object -First 1
+$bb=Get-ItemProperty 'HKLM:\\HARDWARE\\DESCRIPTION\\System\\BIOS'
+$cp=Get-ItemProperty 'HKLM:\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0'
+$mc=$null; if ($cp.'Update Revision') { $b=[byte[]]$cp.'Update Revision'; if ($b.Length -ge 8) { $mc='0x'+[BitConverter]::ToUInt32($b,4).ToString('X') } }
+$ver=Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion'
+$gpu=@(Get-CimInstance Win32_VideoController | ForEach-Object { @{ name=$_.Name; driver=$_.DriverVersion } })
+$ram=@(Get-CimInstance Win32_PhysicalMemory | ForEach-Object { @{ maker=$_.Manufacturer; part=($_.PartNumber -as [string]).Trim(); gb=[math]::Round($_.Capacity/1GB); speed=$_.ConfiguredClockSpeed } })
+$cc=Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\CrashControl'
+$mm=Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management'
+$windbg=(Get-AppxPackage Microsoft.WinDbg | Select-Object -First 1).InstallLocation
+[pscustomobject]@{
+  os = "$($ver.ProductName -replace 'Windows 10','Windows 11') $($ver.DisplayVersion) (build $($ver.CurrentBuild).$($ver.UBR))"
+  build = [int]$ver.CurrentBuild
+  cpu = $cpu.Name.Trim()
+  microcode = $mc
+  board = "$($bb.BaseBoardManufacturer) $($bb.BaseBoardProduct)"
+  bios = "$($bb.BIOSVersion) ($($bb.BIOSReleaseDate))"
+  gpus = $gpu
+  ram = $ram
+  crash = @{ enabled=$cc.CrashDumpEnabled; dir=$cc.MinidumpDir; autoReboot=$cc.AutoReboot }
+  pagefile = (@($mm.PagingFiles) -join '; ')
+  windbg = $windbg
+} | ConvertTo-Json -Depth 4 -Compress
+`;
+
+interface PsResult {
+  os: string;
+  build: number;
+  cpu: string;
+  microcode: string | null;
+  board: string;
+  bios: string;
+  gpus: { name: string; driver: string }[] | { name: string; driver: string };
+  ram: { maker: string; part: string; gb: number; speed: number }[] | { maker: string; part: string; gb: number; speed: number };
+  crash: { enabled: number | null; dir: string | null; autoReboot: number | null };
+  pagefile: string | null;
+  windbg: string | null;
+}
+
+let psCache: PsResult | null = null;
+
+async function psInfo(): Promise<PsResult | null> {
+  if (psCache) return psCache;
+  const out = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', PS_SCRIPT], 4 << 20, 45_000);
+  try {
+    psCache = JSON.parse(out.trim());
+    return psCache;
+  } catch {
+    return null;
+  }
+}
+
+const arr = <T>(x: T[] | T | null | undefined): T[] => (Array.isArray(x) ? x : x ? [x] : []);
+
+export async function systemInfo(): Promise<SystemInfo> {
+  const p = await psInfo();
+  const ram = arr(p?.ram);
+  const total = ram.reduce((a, r) => a + (r.gb || 0), 0);
+  return {
+    os: p?.os ?? null,
+    cpu: p?.cpu ?? null,
+    microcode: p?.microcode ?? null,
+    board: p?.board ?? null,
+    bios: p?.bios ?? null,
+    gpus: arr(p?.gpus).map((g) => ({ name: g.name, driver: g.driver ?? null })),
+    ram: {
+      totalGB: total || null,
+      modules: ram.map((r) => `${r.gb} GB ${(r.maker ?? '').trim()} ${r.part}`.replace(/\s+/g, ' ').trim()),
+      speedMTs: ram[0]?.speed ?? null,
+    },
+  };
+}
+
+const DUMP_LABEL: Record<number, string> = {
+  0: 'wyłączone',
+  1: 'pełny zrzut pamięci',
+  2: 'zrzut pamięci jądra',
+  3: 'mały zrzut pamięci (minidump)',
+  7: 'automatyczny zrzut pamięci',
+};
+
+export async function dumpConfig(): Promise<DumpConfig> {
+  const p = await psInfo();
+  const en = p?.crash?.enabled ?? null;
+  const problems: string[] = [];
+  if (en === 0) problems.push('Zapisywanie zrzutów pamięci jest wyłączone — po niebieskim ekranie nie da się ustalić przyczyny.');
+  const pf = p?.pagefile ?? null;
+  if (pf !== null && pf.trim() === '') problems.push('Plik stronicowania jest wyłączony — Windows nie zapisze zrzutu pamięci po awarii.');
+  return {
+    crashDumpEnabled: en,
+    label: en === null ? 'nieznane' : (DUMP_LABEL[en] ?? `tryb ${en}`),
+    minidumpDir: p?.crash?.dir ?? null,
+    autoReboot: p?.crash?.autoReboot === null || p?.crash?.autoReboot === undefined ? null : !!p.crash.autoReboot,
+    pagefile: pf,
+    ok: problems.length === 0 && en !== null,
+    problems,
+  };
+}
+
+/** cdb.exe + folder symboli (na dysku z miejscem — na C: bywa ciasno). */
+export async function cdbInfo(userData: string): Promise<CdbInfo> {
+  const p = await psInfo();
+  const candidates = [
+    p?.windbg ? path.join(p.windbg, 'amd64', 'cdb.exe') : null,
+    'C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\cdb.exe',
+    'C:\\Program Files\\Windows Kits\\10\\Debuggers\\x64\\cdb.exe',
+  ].filter((x): x is string => !!x);
+  const cdb = candidates.find((c) => {
+    try {
+      return fs.existsSync(c);
+    } catch {
+      return false;
+    }
+  });
+  return { path: cdb ?? null, symbolCache: pickSymbolCache(userData) };
+}
+
+function freeGB(root: string): number {
+  try {
+    const s = fs.statfsSync(root);
+    return (s.bavail * s.bsize) / 1e9;
+  } catch {
+    return 0;
+  }
+}
+
+function pickSymbolCache(userData: string): string {
+  const home = path.join(userData, 'symbols');
+  const homeDrive = path.parse(userData).root;
+  // Symbole to dziesiątki–setki MB. Przy ciasnym dysku systemowym (< 50 GB wolnego) wolimy inny dysk.
+  if (freeGB(homeDrive) >= 50) return home;
+  // Mało miejsca na dysku systemowym: inny dysk lokalny z największą ilością wolnego miejsca.
+  let best: { root: string; free: number } | null = null;
+  for (const l of 'DEFGHIJKLMNOPQRSTUVWXYZ') {
+    const root = `${l}:\\`;
+    if (!fs.existsSync(root)) continue;
+    const f = freeGB(root);
+    if (f > 20 && (!best || f > best.free)) best = { root, free: f };
+  }
+  return best ? path.join(best.root, 'SantanaPC-cache', 'symbols') : home;
+}

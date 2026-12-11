@@ -8,7 +8,7 @@ namespace SantanaPC.Sidecar;
 
 public static class ProtocolInfo
 {
-    public const int Version = 2;
+    public const int Version = 3;
 }
 
 // ---------- sidecar → Electron ----------
@@ -83,13 +83,54 @@ public sealed record DiskDto(
     double? CrcErrors,         // ATA C7
     double? ReallocEvents,     // ATA C4
     bool SmartAvailable,
-    IReadOnlyList<SmartAttrDto> Attributes);
+    IReadOnlyList<SmartAttrDto> Attributes,
+    int? DriveNumber = null);   // numer dysku Windows (\Device\Harddisk<N>) — do łączenia ze zdarzeniami „disk”
 
 public sealed record SmartAttrDto(int Id, string Name, double Value, int Threshold);
 
 public sealed record DisksMessage(IReadOnlyList<DiskDto> Disks)
 {
     public string Type => "disks";
+}
+
+public sealed record DumpFileDto(
+    string Path,
+    string Kind,            // "minidump" | "memory" | "livekernel"
+    string Folder,          // np. Minidump, WATCHDOG
+    string Name,
+    long Size,
+    long Modified,
+    string? Code,           // 0x00000124
+    IReadOnlyList<string>? Params,
+    int? DumpType,
+    long? Time);
+
+public sealed record DumpsMessage(IReadOnlyList<DumpFileDto> Dumps, string? Error)
+{
+    public string Type => "dumps";
+}
+
+public sealed record DumpAnalysisDto(
+    string Path,
+    bool Ok,
+    string? Error,
+    string? BugcheckCode,
+    string? BugcheckStr,
+    string? ModuleName,
+    string? ImageName,
+    string? ProcessName,
+    string? FailureBucket,
+    string? SymbolName,
+    string? Text);
+
+public sealed record DumpAnalysisMessage(DumpAnalysisDto Analysis)
+{
+    public string Type => "dumpAnalysis";
+}
+
+public sealed record ActionResultMessage(string Action, bool Ok, string Message)
+{
+    public string Type => "actionResult";
 }
 
 public sealed record LogMessage(string Level, string Message)
@@ -99,8 +140,9 @@ public sealed record LogMessage(string Level, string Message)
 
 // ---------- Electron → sidecar ----------
 
-public sealed record Command(string Cmd, string? Token, int? Ms);
-// cmd: "auth" (token), "setInterval" (ms), "refreshDisks", "shutdown"
+public sealed record Command(string Cmd, string? Token, int? Ms, string? Path = null, string? Cdb = null, string? Symbols = null);
+// cmd: "auth" (token), "setInterval" (ms), "refreshDisks", "listDumps", "analyzeDump" (path, cdb, symbols),
+//      "enableSmallDumps", "shutdown"
 
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -110,6 +152,9 @@ public sealed record Command(string Cmd, string? Token, int? Ms);
 [JsonSerializable(typeof(SnapshotMessage))]
 [JsonSerializable(typeof(LogMessage))]
 [JsonSerializable(typeof(DisksMessage))]
+[JsonSerializable(typeof(DumpsMessage))]
+[JsonSerializable(typeof(DumpAnalysisMessage))]
+[JsonSerializable(typeof(ActionResultMessage))]
 [JsonSerializable(typeof(Command))]
 public partial class Json : JsonSerializerContext
 {

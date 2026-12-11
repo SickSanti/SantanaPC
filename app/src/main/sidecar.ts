@@ -4,7 +4,16 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import net from 'node:net';
 import path from 'node:path';
-import { PROTOCOL_VERSION, type Disk, type Mode, type SidecarMessage, type SnapshotMessage } from '../shared/protocol';
+import {
+  PROTOCOL_VERSION,
+  type ActionResultMessage,
+  type Disk,
+  type DumpAnalysis,
+  type DumpsMessage,
+  type Mode,
+  type SidecarMessage,
+  type SnapshotMessage,
+} from '../shared/protocol';
 import type { SidecarStatus } from '../shared/types';
 import { runElevated } from './elevate';
 
@@ -33,6 +42,9 @@ export interface SidecarEvents {
   status: [SidecarStatus];
   snapshot: [SnapshotMessage];
   disks: [Disk[]];
+  dumps: [DumpsMessage];
+  dumpAnalysis: [DumpAnalysis];
+  actionResult: [ActionResultMessage];
 }
 
 export class SidecarManager extends EventEmitter<SidecarEvents> {
@@ -187,6 +199,15 @@ export class SidecarManager extends EventEmitter<SidecarEvents> {
       case 'disks':
         this.emit('disks', msg.disks);
         break;
+      case 'dumps':
+        this.emit('dumps', msg);
+        break;
+      case 'dumpAnalysis':
+        this.emit('dumpAnalysis', msg.analysis);
+        break;
+      case 'actionResult':
+        this.emit('actionResult', msg);
+        break;
       case 'log':
         console.log(`[sidecar:${msg.level}] ${msg.message}`);
         if (msg.level === 'fatal' || msg.level === 'error') this.set({ lastError: msg.message.split('\n')[0] });
@@ -216,7 +237,34 @@ export class SidecarManager extends EventEmitter<SidecarEvents> {
   }
 
   refreshDisks() {
-    this.socket?.write(JSON.stringify({ cmd: 'refreshDisks' }) + '\n');
+    this.send({ cmd: 'refreshDisks' });
+  }
+
+  /** Wysyła komendę; false = brak połączenia z sidecarem. */
+  send(cmd: Record<string, unknown>): boolean {
+    if (!this.socket || this.socket.destroyed || this.status.phase !== 'running') return false;
+    this.socket.write(JSON.stringify(cmd) + '\n');
+    return true;
+  }
+
+  /** Czeka na pierwsze zdarzenie spełniające warunek (albo null po czasie). */
+  waitFor<K extends keyof SidecarEvents>(event: K, pred: (...a: SidecarEvents[K]) => boolean, ms: number): Promise<SidecarEvents[K][0] | null> {
+    return new Promise((resolve) => {
+      const handler = (...a: SidecarEvents[K]) => {
+        if (!pred(...a)) return;
+        cleanup();
+        resolve(a[0]);
+      };
+      const timer = setTimeout(() => {
+        cleanup();
+        resolve(null);
+      }, ms);
+      const cleanup = () => {
+        clearTimeout(timer);
+        this.off(event, handler as never);
+      };
+      this.on(event, handler as never);
+    });
   }
 
   setInterval(ms: number) {

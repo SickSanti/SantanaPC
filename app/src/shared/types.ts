@@ -1,4 +1,5 @@
-import type { Disk, HelloMessage, Mode, SnapshotMessage } from './protocol';
+import type { Disk, DumpAnalysis, HelloMessage, Mode, SnapshotMessage } from './protocol';
+import type { CdbInfo, DiagReport, DumpsResult } from './diag';
 import type { HistoryPoint } from './metrics';
 
 export interface Settings {
@@ -111,6 +112,13 @@ export interface SantanaApi {
   deleteIncident(id: string): Promise<void>;
   saveTestIncident(): Promise<IncidentSummary | null>;
   onIncident(cb: (i: IncidentSummary) => void): () => void;
+  diagScan(days: number): Promise<DiagReport>;
+  diagDumps(): Promise<DumpsResult>;
+  diagCdb(): Promise<CdbInfo>;
+  diagAnalyze(path: string): Promise<DumpAnalysis>;
+  diagEnableDumps(): Promise<{ ok: boolean; message: string }>;
+  /** Kopiuje raport do schowka; zwraca liczbę znaków. */
+  diagCopyReport(): Promise<number>;
   openExternal(target: 'pawnio'): void;
   restartSidecar(): void;
 }

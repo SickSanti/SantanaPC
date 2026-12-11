@@ -28,6 +28,12 @@ const api: SantanaApi = {
   deleteIncident: (id) => ipcRenderer.invoke('incidents:delete', id),
   saveTestIncident: () => ipcRenderer.invoke('incidents:test'),
   onIncident: (cb) => on<IncidentSummary>('incidents:new', cb),
+  diagScan: (days) => ipcRenderer.invoke('diag:scan', days),
+  diagDumps: () => ipcRenderer.invoke('diag:dumps'),
+  diagCdb: () => ipcRenderer.invoke('diag:cdb'),
+  diagAnalyze: (p) => ipcRenderer.invoke('diag:analyze', p),
+  diagEnableDumps: () => ipcRenderer.invoke('diag:enable-dumps'),
+  diagCopyReport: () => ipcRenderer.invoke('diag:copy-report'),
   openExternal: (target) => ipcRenderer.send('open-external', target),
   restartSidecar: () => ipcRenderer.send('sidecar:restart'),
 };

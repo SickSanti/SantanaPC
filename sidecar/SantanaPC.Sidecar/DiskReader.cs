@@ -88,6 +88,7 @@ public static class DiskReader
             CrcErrors: kind == "ata" ? A("UltraDMA CRC Error Count") : null,
             ReallocEvents: kind == "ata" ? A("Reallocation Event Count") : null,
             SmartAvailable: attrs.Count > 0,
-            Attributes: dedup);
+            Attributes: dedup,
+            DriveNumber: storage?.GetType().GetProperty("DriveNumber")?.GetValue(storage) is int dn ? dn : null);
     }
 }

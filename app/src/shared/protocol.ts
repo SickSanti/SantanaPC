@@ -1,6 +1,6 @@
 // Komunikaty sidecara (C#) — lustro sidecar/SantanaPC.Sidecar/Protocol.cs. Opis: /protocol.md.
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 export type Mode = 'safe' | 'full';
 
@@ -117,6 +117,53 @@ export interface Disk {
   reallocEvents: number | null;
   smartAvailable: boolean;
   attributes: SmartAttr[];
+  /** Numer dysku Windows (\Device\Harddisk<N>) */
+  driveNumber: number | null;
+}
+
+export interface DumpFile {
+  path: string;
+  kind: 'minidump' | 'memory' | 'livekernel';
+  folder: string;
+  name: string;
+  size: number;
+  modified: number;
+  code: string | null;
+  params: string[] | null;
+  dumpType: number | null;
+  time: number | null;
+}
+
+export interface DumpsMessage {
+  type: 'dumps';
+  dumps: DumpFile[];
+  error: string | null;
+}
+
+export interface DumpAnalysis {
+  path: string;
+  ok: boolean;
+  error: string | null;
+  bugcheckCode: string | null;
+  bugcheckStr: string | null;
+  moduleName: string | null;
+  imageName: string | null;
+  processName: string | null;
+  failureBucket: string | null;
+  symbolName: string | null;
+  text: string | null;
+}
+
+export interface DumpAnalysisMessage {
+  type: 'dumpAnalysis';
+  analysis: DumpAnalysis;
+}
+
+export interface ActionResultMessage {
+  type: 'actionResult';
+  action: string;
+  ok: boolean;
+  message: string;
 }
 
 export interface DisksMessage {
@@ -130,4 +177,11 @@ export interface LogMessage {
   message: string;
 }
 
-export type SidecarMessage = HelloMessage | SnapshotMessage | LogMessage | DisksMessage;
+export type SidecarMessage =
+  | HelloMessage
+  | SnapshotMessage
+  | LogMessage
+  | DisksMessage
+  | DumpsMessage
+  | DumpAnalysisMessage
+  | ActionResultMessage;

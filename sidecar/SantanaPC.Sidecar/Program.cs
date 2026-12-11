@@ -22,6 +22,33 @@ if (args.Contains("--diag-storage"))
     Diag.Storage(w);
     return 0;
 }
+if (args.Contains("--diag-dumps"))
+{
+    // Test: lista zrzutów + analiza pierwszego zrzutu podanego po --analyze (wymaga administratora).
+    using var w = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
+    var dumps = DumpFiles.List();
+    w.WriteLine($"admin={SystemProbe.IsAdmin()} zrzutów={dumps.Count}");
+    foreach (var e in DumpFiles.Errors) w.WriteLine("BŁĄD " + e);
+    foreach (var dir in new[] { @"C:\Windows\LiveKernelReports", @"C:\ProgramData\Microsoft\Windows\WER\ReportQueue", @"C:\ProgramData\Microsoft\Windows\WER\ReportArchive" })
+        try
+        {
+            foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Where(f => f.Contains("Kernel_") || f.Contains("LiveKernel")).Take(30))
+                w.WriteLine($"  plik: {f} ({new FileInfo(f).Length / 1024} KB)");
+        }
+        catch (Exception ex) { w.WriteLine($"  {dir}: {ex.Message}"); }
+    foreach (var d in dumps) w.WriteLine($"{d.Kind} {d.Folder}\\{d.Name} {d.Size / 1024} KB code={d.Code} type={d.DumpType} time={(d.Time is { } t ? DateTimeOffset.FromUnixTimeMilliseconds(t).LocalDateTime : null)}");
+    var ai = Array.IndexOf(args, "--analyze");
+    if (ai >= 0 && ai + 2 < args.Length)
+    {
+        var target = dumps.FirstOrDefault(d => d.Code == args[ai + 1]) ?? dumps.FirstOrDefault();
+        if (target != null)
+        {
+            var r = await DumpFiles.AnalyzeAsync(target.Path, args[ai + 2], args[ai + 3], CancellationToken.None);
+            w.WriteLine($"ANALIZA {target.Name}: ok={r.Ok} err={r.Error} code={r.BugcheckCode} str={r.BugcheckStr} module={r.ModuleName} image={r.ImageName} proc={r.ProcessName} bucket={r.FailureBucket} sym={r.SymbolName} textLen={r.Text?.Length}");
+        }
+    }
+    return 0;
+}
 if (args.Contains("--diag-signals"))
 {
     using var w = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
@@ -76,6 +103,27 @@ _ = Task.Run(async () =>
             case "shutdown": cts.Cancel(); break;
             case "setInterval" when cmd.Ms is { } ms: interval = Math.Clamp(ms, 250, 10_000); break;
             case "refreshDisks": refreshDisks = true; break;
+            case "listDumps":
+                _ = Task.Run(async () =>
+                {
+                    if (!SystemProbe.IsAdmin()) { await Send(new DumpsMessage([], "Lista zrzutów wymaga uprawnień administratora.")); return; }
+                    try { await Send(new DumpsMessage(DumpFiles.List(), null)); }
+                    catch (Exception ex) { await Send(new DumpsMessage([], ex.Message)); }
+                });
+                break;
+            case "analyzeDump" when cmd.Path != null && cmd.Cdb != null && cmd.Symbols != null:
+                _ = Task.Run(async () =>
+                {
+                    DumpAnalysisDto res;
+                    try { res = await DumpFiles.AnalyzeAsync(cmd.Path, cmd.Cdb, cmd.Symbols, cts.Token); }
+                    catch (Exception ex) { res = new DumpAnalysisDto(cmd.Path, false, ex.Message, null, null, null, null, null, null, null, null); }
+                    await Send(new DumpAnalysisMessage(res));
+                });
+                break;
+            case "enableSmallDumps":
+                try { await Send(new ActionResultMessage("enableSmallDumps", true, DumpFiles.EnableSmallDumps())); }
+                catch (Exception ex) { await Send(new ActionResultMessage("enableSmallDumps", false, ex.Message)); }
+                break;
         }
     }
 });
@@ -149,6 +197,9 @@ Task Send<T>(T message)
         SnapshotMessage m => JsonSerializer.Serialize(m, Json.Default.SnapshotMessage),
         LogMessage m => JsonSerializer.Serialize(m, Json.Default.LogMessage),
         DisksMessage m => JsonSerializer.Serialize(m, Json.Default.DisksMessage),
+        DumpsMessage m => JsonSerializer.Serialize(m, Json.Default.DumpsMessage),
+        DumpAnalysisMessage m => JsonSerializer.Serialize(m, Json.Default.DumpAnalysisMessage),
+        ActionResultMessage m => JsonSerializer.Serialize(m, Json.Default.ActionResultMessage),
         _ => throw new ArgumentException("Nieznany typ komunikatu"),
     };
     return transport.WriteLineAsync(json, cts.Token);

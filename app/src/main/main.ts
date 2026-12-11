@@ -4,6 +4,7 @@ import { extractMetrics, HISTORY_MAX, toHistoryPoint, type HistoryPoint } from '
 import type { Disk, Mode } from '../shared/protocol';
 import type { IncidentSummary } from '../shared/types';
 import { IncidentStore } from './incidents';
+import { registerDiagnostics } from './diag-ipc';
 import { FlightRecorder } from './recorder';
 import { getSettings, loadSettings, updateSettings } from './settings';
 import { SidecarManager } from './sidecar';
@@ -140,6 +141,8 @@ function start() {
     disks = d;
     win?.webContents.send('sidecar:disks', d);
   });
+
+  registerDiagnostics({ userData: dataDir, sidecar, incidents: () => incidents, disks: () => disks });
 
   ipcMain.handle('history:get', () => history);
   ipcMain.handle('disks:get', () => disks);

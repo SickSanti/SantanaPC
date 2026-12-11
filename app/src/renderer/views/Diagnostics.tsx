@@ -1,0 +1,429 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { motion } from 'motion/react';
+import { bugcheckInfo } from '../../shared/bugchecks';
+import type { CdbInfo, DayCell, DiagCategory, DiagReport, DumpsResult, Finding, Sev, TimelineItem } from '../../shared/diag';
+import type { DumpAnalysis, DumpFile } from '../../shared/protocol';
+
+/*
+  Diagnostyka: wnioski → kalendarz stabilności → awarie → zrzuty pamięci (poziom 1 i 2) → oś czasu.
+*/
+
+const CAT_LABEL: Record<DiagCategory, string> = {
+  crash: 'Awarie',
+  bsod: 'Niebieskie ekrany',
+  gpu: 'Karta graficzna',
+  disk: 'Dyski',
+  whea: 'Błędy sprzętowe',
+  livedump: 'Zrzuty diagnostyczne',
+};
+
+const SEV_LABEL: Record<Sev, string> = { crit: 'krytyczne', warn: 'ostrzeżenie', info: 'informacja' };
+const dotCls = (s: Sev | null) => (s === 'crit' ? 'crit' : s === 'warn' ? 'warn' : '');
+const dt = (t: number | null | undefined) => (t ? new Date(t).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+
+export function Diagnostics({ advanced, isAdmin, onOpenIncident }: { advanced: boolean; isAdmin: boolean; onOpenIncident: (id: string) => void }) {
+  const [report, setReport] = useState<DiagReport | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const scan = useCallback(async () => {
+    setLoading(true);
+    try {
+      setReport(await window.santana.diagScan(180));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    void scan();
+  }, [scan]);
+
+  const copy = async () => {
+    const n = await window.santana.diagCopyReport();
+    setCopied(`Skopiowano raport (${n.toLocaleString('pl-PL')} znaków). Wklej go np. na forum — bez nazwy komputera, użytkownika i numerów seryjnych.`);
+    setTimeout(() => setCopied(null), 6000);
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="btn" onClick={copy} disabled={!report}>
+          Kopiuj zanonimizowany raport
+        </button>
+        <button className="btn btn-ghost" onClick={scan} disabled={loading}>
+          {loading ? 'Analizuję dzienniki…' : 'Skanuj ponownie'}
+        </button>
+        {report && <span className="num ml-auto text-[11px] text-[var(--text-3)]">ostatnie {report.days} dni · {dt(report.generatedAt)}</span>}
+      </div>
+      {copied && <div className="panel px-4 py-2.5 text-[12px] text-[var(--text-2)]">{copied}</div>}
+
+      {!report ? (
+        <div className="panel px-5 py-6 text-[13px] text-[var(--text-2)]">Czytam dzienniki Windows z ostatnich 180 dni…</div>
+      ) : (
+        <>
+          <Findings findings={report.findings} />
+          <Calendar cells={report.perDay} />
+          <Crashes report={report} onOpenIncident={onOpenIncident} />
+          <Dumps isAdmin={isAdmin} advanced={advanced} report={report} onChanged={scan} />
+          <Timeline items={report.timeline} />
+        </>
+      )}
+    </div>
+  );
+}
+
+// ---------- wnioski ----------
+
+function Findings({ findings }: { findings: Finding[] }) {
+  if (!findings.length)
+    return (
+      <div className="panel flex items-center gap-2.5 px-4 py-3 text-[13px]">
+        <span className="dot ok" /> Nie znaleziono problemów ze stabilnością.
+      </div>
+    );
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="label">Najważniejsze wnioski</div>
+      {findings.map((f, i) => (
+        <motion.div
+          key={f.id}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: i * 0.04 }}
+          className="panel px-4 py-3"
+          style={{ borderColor: f.level === 'crit' ? 'rgb(255 59 79 / 0.38)' : f.level === 'warn' ? 'rgb(245 182 74 / 0.32)' : undefined }}
+        >
+          <div className="flex items-start gap-3">
+            <span className={`dot mt-1.5 ${f.level === 'info' ? 'ok' : f.level}`} />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-baseline gap-x-2">
+                <span className="text-[14px] font-medium">{f.title}</span>
+                <span className="num text-[11px] text-[var(--text-3)]">{SEV_LABEL[f.level]}</span>
+              </div>
+              <p className="pt-1 text-[12px] leading-relaxed text-[var(--text-2)]">{f.body}</p>
+              {f.actions.length > 0 && (
+                <ul className="mt-2 flex flex-col gap-1 border-t border-[var(--line)] pt-2">
+                  {f.actions.map((a) => (
+                    <li key={a} className="flex gap-2 text-[12px] leading-relaxed text-[var(--text)]">
+                      <span className="text-[var(--text-3)]">→</span>
+                      {a}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </motion.div>
+      ))}
+    </section>
+  );
+}
+
+// ---------- kalendarz stabilności ----------
+
+function Calendar({ cells }: { cells: DayCell[] }) {
+  const [hover, setHover] = useState<DayCell | null>(null);
+  // Kolumny = tygodnie (pon–niedz), wiersze = dni tygodnia.
+  const weeks = useMemo(() => {
+    const out: (DayCell | null)[][] = [];
+    if (!cells.length) return out;
+    const first = new Date(cells[0].day + 'T12:00:00');
+    const pad = (first.getDay() + 6) % 7;
+    const all: (DayCell | null)[] = [...Array(pad).fill(null), ...cells];
+    for (let i = 0; i < all.length; i += 7) out.push(all.slice(i, i + 7));
+    return out;
+  }, [cells]);
+  const color = (c: DayCell | null) =>
+    !c ? 'transparent' : c.worst === 'crit' ? 'var(--crit)' : c.worst === 'warn' ? 'var(--warn)' : c.worst === 'info' ? 'rgb(140 200 242 / 0.35)' : 'rgb(255 255 255 / 0.06)';
+  const desc = (c: DayCell) => {
+    const parts = Object.entries(c.counts).map(([k, v]) => `${CAT_LABEL[k as DiagCategory]}: ${v}`);
+    return `${new Date(c.day + 'T12:00:00').toLocaleDateString('pl-PL', { weekday: 'short', day: 'numeric', month: 'long' })} — ${parts.length ? parts.join(', ') : 'bez zdarzeń'}`;
+  };
+
+  return (
+    <section className="panel px-4 py-3.5">
+      <div className="flex items-baseline justify-between gap-3 pb-3">
+        <span className="label">Kalendarz stabilności</span>
+        <div className="flex items-center gap-3 text-[11px] text-[var(--text-3)]">
+          {[
+            ['rgb(255 255 255 / 0.06)', 'spokojnie'],
+            ['rgb(140 200 242 / 0.35)', 'informacje'],
+            ['var(--warn)', 'ostrzeżenia'],
+            ['var(--crit)', 'błędy krytyczne'],
+          ].map(([c, l]) => (
+            <span key={l} className="flex items-center gap-1.5">
+              <span className="inline-block h-2.5 w-2.5 rounded-[3px]" style={{ background: c }} />
+              {l}
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className="flex gap-[3px] overflow-x-auto pb-1" onPointerLeave={() => setHover(null)}>
+        {weeks.map((w, i) => (
+          <div key={i} className="flex flex-col gap-[3px]">
+            {w.map((c, j) => (
+              <div
+                key={j}
+                onPointerEnter={() => c && setHover(c)}
+                className="h-[13px] w-[13px] rounded-[3px] transition-transform hover:scale-125"
+                style={{ background: color(c), outline: hover && c && hover.day === c.day ? '1px solid var(--text)' : undefined }}
+                aria-label={c ? desc(c) : undefined}
+              />
+            ))}
+          </div>
+        ))}
+      </div>
+      <div className="num h-5 pt-2 text-[11px] text-[var(--text-2)]">{hover ? desc(hover) : 'Najedź na dzień, żeby zobaczyć szczegóły.'}</div>
+    </section>
+  );
+}
+
+// ---------- awarie ----------
+
+function Crashes({ report, onOpenIncident }: { report: DiagReport; onOpenIncident: (id: string) => void }) {
+  if (!report.crashes.length) return null;
+  return (
+    <section className="panel">
+      <div className="label px-4 pt-3.5 pb-2">Awarie systemu ({report.crashes.length})</div>
+      {report.crashes.map((c) => {
+        const t = c.buttonAt ?? c.lastAliveAt ?? c.bootAt;
+        const b = c.before;
+        const chips = [
+          b.disk ? `${b.disk}× błąd dysku` : null,
+          b.gpu ? `${b.gpu}× błąd karty graficznej` : null,
+          b.whea ? `${b.whea}× WHEA` : null,
+          b.livedump ? `${b.livedump}× zrzut grafiki` : null,
+        ].filter(Boolean) as string[];
+        return (
+          <div key={c.id} className="flex items-start gap-3 border-t border-[var(--line)] px-4 py-3">
+            <span className="dot crit mt-1.5" />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-baseline gap-x-3">
+                <span className="text-[13px] font-medium">{c.title}</span>
+                <span className="num text-[11px] text-[var(--text-3)]">{dt(t)}</span>
+                {c.bugcheck && <span className="num text-[11px] text-[var(--crit)]">{c.bugcheck}</span>}
+              </div>
+              <p className="pt-1 text-[12px] leading-relaxed text-[var(--text-2)]">{c.explanation}</p>
+              <div className="flex flex-wrap items-center gap-1.5 pt-2">
+                <span className="text-[11px] text-[var(--text-3)]">30 min wcześniej:</span>
+                {chips.length ? chips.map((x) => <span key={x} className="pill h-5 px-2 text-[10px]">{x}</span>) : <span className="text-[11px] text-[var(--text-3)]">brak błędów w dziennikach</span>}
+                {c.recorderIncidentId && (
+                  <button className="btn h-6 px-2 text-[11px]" onClick={() => onOpenIncident(c.recorderIncidentId!)}>
+                    Czarna skrzynka →
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+// ---------- zrzuty ----------
+
+function Dumps({ isAdmin, advanced, report, onChanged }: { isAdmin: boolean; advanced: boolean; report: DiagReport; onChanged: () => void }) {
+  const [res, setRes] = useState<DumpsResult | null>(null);
+  const [cdb, setCdb] = useState<CdbInfo | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setRes(await window.santana.diagDumps());
+  }, []);
+  useEffect(() => {
+    if (isAdmin) void load();
+    void window.santana.diagCdb().then(setCdb);
+  }, [isAdmin, load]);
+
+  const analyze = async (d: DumpFile) => {
+    setBusy(d.path);
+    const a = await window.santana.diagAnalyze(d.path);
+    setRes((r) => (r ? { ...r, analyses: { ...r.analyses, [d.path]: a } } : r));
+    setOpen(d.path);
+    setBusy(null);
+  };
+  const enable = async () => {
+    const r = await window.santana.diagEnableDumps();
+    setMsg(r.message);
+    onChanged();
+  };
+
+  const cfg = report.dumpConfig;
+  return (
+    <section className="panel">
+      <div className="flex items-baseline justify-between gap-3 px-4 pt-3.5 pb-2">
+        <span className="label">Zrzuty pamięci</span>
+        <span className="flex items-center gap-2 text-[11px] text-[var(--text-2)]">
+          <span className={`dot ${cfg.ok ? 'ok' : 'warn'}`} />
+          Zapisywanie: {cfg.label}
+          {!cfg.ok && isAdmin && (
+            <button className="btn h-6 px-2 text-[11px]" onClick={enable}>
+              Włącz małe zrzuty pamięci
+            </button>
+          )}
+        </span>
+      </div>
+      {msg && <div className="px-4 pb-2 text-[12px] text-[var(--text-2)]">{msg}</div>}
+      {cfg.problems.map((p) => (
+        <div key={p} className="px-4 pb-2 text-[12px] text-[var(--warn)]">
+          {p}
+        </div>
+      ))}
+
+      {!isAdmin ? (
+        <div className="border-t border-[var(--line)] px-4 py-3 text-[12px] text-[var(--text-3)]">Pliki zrzutów są chronione przez Windows — potrzebne uprawnienia administratora.</div>
+      ) : !res ? (
+        <div className="border-t border-[var(--line)] px-4 py-3 text-[12px] text-[var(--text-3)]">Szukam zrzutów…</div>
+      ) : res.error ? (
+        <div className="border-t border-[var(--line)] px-4 py-3 text-[12px] text-[var(--warn)]">{res.error}</div>
+      ) : res.dumps.length === 0 ? (
+        <div className="border-t border-[var(--line)] px-4 py-3 text-[12px] text-[var(--text-3)]">
+          Brak zrzutów pamięci. To dobra wiadomość — nie było niebieskich ekranów. Zawieszenia i nagłe wyłączenia nie zostawiają zrzutów.
+        </div>
+      ) : (
+        res.dumps.map((d) => {
+          const info = bugcheckInfo(d.code);
+          const a = res.analyses[d.path];
+          return (
+            <div key={d.path} className="border-t border-[var(--line)] px-4 py-2.5">
+              <div className="flex items-center gap-3">
+                <span className={`dot ${d.kind === 'livekernel' ? (info?.code === '0x00000193' ? '' : 'warn') : 'crit'}`} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline gap-x-2 text-[12px]">
+                    <span className="font-medium">{info?.name ?? d.code ?? 'nieznany kod'}</span>
+                    <span className="num text-[var(--text-3)]">{d.code}</span>
+                    <span className="text-[var(--text-3)]">· {d.kind === 'livekernel' ? 'zrzut diagnostyczny (bez awarii)' : d.kind === 'memory' ? 'pełny zrzut' : 'niebieski ekran'}</span>
+                  </div>
+                  <div className="num text-[11px] text-[var(--text-3)]">
+                    {dt(d.time ?? d.modified)} · {(d.size / 1024).toFixed(0)} KB{advanced ? ` · ${d.folder}\\${d.name}` : ''}
+                  </div>
+                </div>
+                {a?.ok ? (
+                  <button className="btn btn-ghost h-7 text-[11px]" onClick={() => setOpen(open === d.path ? null : d.path)}>
+                    {open === d.path ? 'Zwiń' : 'Wynik analizy'}
+                  </button>
+                ) : (
+                  <button className="btn h-7 text-[11px]" disabled={!!busy || !cdb?.path} onClick={() => analyze(d)} title={cdb?.path ? 'Analiza debuggerem Microsoft (cdb !analyze -v)' : 'Brak WinDbg'}>
+                    {busy === d.path ? 'Analizuję… (do 1 min)' : 'Analizuj (poziom 2)'}
+                  </button>
+                )}
+              </div>
+              {info && <div className="pt-1 pl-[18px] text-[12px] leading-relaxed text-[var(--text-2)]">{info.plain}</div>}
+              {a && !a.ok && <div className="pt-1 pl-[18px] text-[12px] text-[var(--warn)]">{a.error}</div>}
+              {a?.ok && open === d.path && <AnalysisView a={a} advanced={advanced} />}
+            </div>
+          );
+        })
+      )}
+      {isAdmin && !cdb?.path && cdb && (
+        <div className="border-t border-[var(--line)] px-4 py-3 text-[12px] leading-relaxed text-[var(--text-2)]">
+          Do analizy poziomu 2 potrzebny jest darmowy WinDbg od Microsoftu. W PowerShell wpisz: <span className="num text-[var(--text)]">winget install Microsoft.WinDbg</span>
+        </div>
+      )}
+      {cdb?.path && advanced && <div className="num border-t border-[var(--line)] px-4 py-2 text-[10px] text-[var(--text-3)]">symbole: {cdb.symbolCache}</div>}
+    </section>
+  );
+}
+
+function AnalysisView({ a, advanced }: { a: DumpAnalysis; advanced: boolean }) {
+  const rows: [string, string | null][] = [
+    ['Moduł (podejrzany)', a.imageName ?? a.moduleName],
+    ['Proces', a.processName],
+    ['Funkcja', a.symbolName],
+    ['Sygnatura błędu', a.failureBucket],
+  ];
+  return (
+    <div className="mt-2 ml-[18px] rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-2.5">
+      <div className="grid grid-cols-[140px_1fr] gap-x-3 gap-y-1 text-[12px]">
+        {rows
+          .filter(([, v]) => v)
+          .map(([k, v]) => (
+            <div key={k} className="contents">
+              <span className="text-[var(--text-3)]">{k}</span>
+              <span className="num break-all">{v}</span>
+            </div>
+          ))}
+      </div>
+      <p className="pt-2 text-[11px] leading-relaxed text-[var(--text-3)]">
+        Moduł to plik, w którym zatrzymał się procesor w chwili błędu. Pliki Windows (ntoskrnl, dxgkrnl) zwykle są „ofiarą”, a winowajcą jest sterownik lub sprzęt.
+      </p>
+      {advanced && a.text && (
+        <details className="pt-1">
+          <summary className="label cursor-default py-1">Pełny wynik !analyze -v</summary>
+          <pre className="num scroll mt-1 max-h-[360px] overflow-auto text-[10.5px] leading-snug whitespace-pre-wrap text-[var(--text-2)] select-text">{a.text}</pre>
+        </details>
+      )}
+    </div>
+  );
+}
+
+// ---------- oś czasu ----------
+
+function Timeline({ items }: { items: TimelineItem[] }) {
+  const cats = useMemo(() => [...new Set(items.map((i) => i.category))], [items]);
+  const [off, setOff] = useState<Set<DiagCategory>>(new Set(['livedump']));
+  const [limit, setLimit] = useState(60);
+  const shown = items.filter((i) => !off.has(i.category));
+  const groups = useMemo(() => {
+    const m = new Map<string, TimelineItem[]>();
+    for (const i of shown.slice(0, limit)) {
+      const k = new Date(i.time).toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      m.set(k, [...(m.get(k) ?? []), i]);
+    }
+    return [...m];
+  }, [shown, limit]);
+
+  return (
+    <section className="panel">
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-3.5 pb-2">
+        <span className="label mr-2">Oś czasu</span>
+        {cats.map((c) => {
+          const on = !off.has(c);
+          return (
+            <button
+              key={c}
+              className="pill h-6 px-2.5 text-[11px]"
+              style={{ borderColor: on ? 'var(--line-2)' : 'var(--line)', color: on ? 'var(--text)' : 'var(--text-3)', background: on ? 'var(--panel-2)' : 'transparent' }}
+              onClick={() =>
+                setOff((s) => {
+                  const n = new Set(s);
+                  if (n.has(c)) n.delete(c);
+                  else n.add(c);
+                  return n;
+                })
+              }
+            >
+              {CAT_LABEL[c]}
+            </button>
+          );
+        })}
+      </div>
+      {groups.map(([day, list]) => (
+        <div key={day} className="border-t border-[var(--line)] px-4 py-2">
+          <div className="pb-1 text-[11px] text-[var(--text-3)] first-letter:uppercase">{day}</div>
+          {list.map((i) => (
+            <div key={i.id} className="row flex items-start gap-3 rounded px-1 py-1">
+              <span className="num w-11 flex-none pt-px text-[11px] text-[var(--text-3)]">{new Date(i.time).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</span>
+              <span className={`dot mt-[6px] ${dotCls(i.severity)}`} style={i.severity === 'info' ? { background: 'var(--series)', opacity: 0.6 } : undefined} />
+              <div className="min-w-0 flex-1 text-[12px]">
+                <span className="text-[var(--text)]">{i.title}</span>
+                {i.count > 1 && <span className="num text-[var(--text-3)]"> · {i.count.toLocaleString('pl-PL')}× tego dnia</span>}
+                {i.code && <span className="num text-[var(--text-3)]"> · {i.code}</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+      ))}
+      {shown.length > limit && (
+        <div className="border-t border-[var(--line)] px-4 py-2">
+          <button className="btn btn-ghost h-7 text-[11px]" onClick={() => setLimit((l) => l + 100)}>
+            Pokaż starsze ({shown.length - limit})
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
