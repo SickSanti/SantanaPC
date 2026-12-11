@@ -1,0 +1,48 @@
+import type { HelloMessage, Mode, SnapshotMessage } from './protocol';
+
+export interface Settings {
+  version: 1;
+  /** Tryb czujników: 'safe' = Anti-Cheat (bez sterownika jądra), 'full' = PawnIO. */
+  mode: Mode;
+  /** Czy prosić o uprawnienia administratora (dyski, a w przyszłości Minidump i wentylatory). */
+  elevate: boolean;
+  intervalMs: number;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  version: 1,
+  mode: 'safe',
+  elevate: true,
+  intervalMs: 1000,
+};
+
+export type SidecarPhase =
+  | 'starting' // uruchamianie procesu / czekanie na UAC
+  | 'connecting'
+  | 'running'
+  | 'restarting'
+  | 'stopped'
+  | 'failed';
+
+export interface SidecarStatus {
+  phase: SidecarPhase;
+  /** Tryb, o który prosił użytkownik. */
+  requestedMode: Mode;
+  /** Czy prosiliśmy o administratora i czy się udało. */
+  elevation: 'not-requested' | 'granted' | 'denied' | 'pending';
+  hello: HelloMessage | null;
+  /** Komunikat dla użytkownika (po polsku) — np. czemu działa wersja ograniczona. */
+  notice: string | null;
+  lastError: string | null;
+}
+
+export interface SantanaApi {
+  getSettings(): Promise<Settings>;
+  setMode(mode: Mode): void;
+  setElevate(elevate: boolean): void;
+  getStatus(): Promise<SidecarStatus>;
+  onStatus(cb: (s: SidecarStatus) => void): () => void;
+  onSnapshot(cb: (s: SnapshotMessage) => void): () => void;
+  openExternal(target: 'pawnio'): void;
+  restartSidecar(): void;
+}

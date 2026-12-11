@@ -1,0 +1,60 @@
+# Protokół sidecar ↔ Electron (wersja 1)
+
+Transport: **Named Pipe** `\\.\pipe\santanapc-<uuid>` (nazwa losowa przy każdym uruchomieniu).
+Kodowanie: UTF-8, **JSON Lines** (jeden obiekt JSON na linię, zakończony `\n`). Nazwy pól camelCase.
+
+Pipe tworzy sidecar (`NamedPipeServerStreamAcl`, 1 instancja, `FirstPipeInstance`) z ACL:
+bieżący użytkownik (FullControl) + Interactive (ReadWrite). Dzięki temu nieuprzywilejowany Electron
+połączy się z sidecarem uruchomionym jako administrator.
+
+## Uruchomienie sidecara
+
+```
+SantanaPC.Sidecar.exe --mode safe|full --pipe <nazwa> --token <hex> --parent <pid Electrona> [--interval 1000]
+```
+
+- `--parent`: sidecar kończy pracę, gdy ten proces zniknie (zabezpieczenie przed „sierotą”).
+- `--stdio`: zamiast pipe używa stdin/stdout (testy ręczne). `--once`: jedna próbka i koniec.
+- Tryb **safe** (Anti-Cheat): LHM tylko GPU, dyski, sieć, kontrolery, zasilacz + liczniki Windows (PDH) dla CPU i RAM.
+  Bez sterownika jądra.
+- Tryb **full**: dodatkowo grupy CPU, Motherboard i Memory LHM, które używają sterownika **PawnIO**.
+
+## Electron → sidecar
+
+| Komenda | Pola | Opis |
+|---|---|---|
+| `auth` | `token` | **Musi być pierwszą linią**, w ciągu 30 s. Zły token → rozłączenie i koniec procesu. |
+| `setInterval` | `ms` (250–10000) | Zmiana częstotliwości próbek. |
+| `shutdown` | — | Grzeczne zamknięcie (w etapie 4: najpierw przywrócenie sterowania wentylatorami BIOS). |
+
+## Sidecar → Electron
+
+### `hello` (raz, po autoryzacji)
+```json
+{"type":"hello","protocol":1,"version":"0.1.0","pid":1234,"mode":"safe","isAdmin":true,
+ "pawnIo":{"installed":true,"version":"2.2.0.0","running":true},
+ "antiCheat":[{"id":"vgk","product":"Riot Vanguard","kind":"driver","running":true}],
+ "cpuName":"Intel(R) Core(TM) i5-14600K","os":"Windows 11 Pro 26H2 (build 26300.9974)",
+ "enabledGroups":["gpu","storage","network","controller","psu","cpu (Windows PDH)","memory (Windows)"]}
+```
+Electron sprawdza `protocol`; niezgodność → błąd „Niezgodna wersja sidecara”.
+
+### `snapshot` (co `interval` ms)
+```json
+{"type":"snapshot","seq":42,"t":1765470000000,"elapsedMs":98.4,
+ "hardware":[{"id":"/gpu-nvidia/0","name":"NVIDIA GeForce RTX 4070 SUPER","type":"GpuNvidia","parent":null,"source":"lhm",
+   "sensors":[{"id":"/gpu-nvidia/0/temperature/0","name":"GPU Core","type":"Temperature","value":47,"min":44,"max":52}]}]}
+```
+- `type` urządzenia i czujnika = nazwy enumów LibreHardwareMonitor (`HardwareType`, `SensorType`).
+- `source`: `lhm` albo `windows` (liczniki PDH / GlobalMemoryStatusEx; id zaczyna się od `/safe/`).
+- `value`/`min`/`max` zaokrąglone do 3 miejsc; `null`, gdy brak odczytu.
+- Podurządzenia (np. SuperIO płyty głównej) mają `parent` = id urządzenia nadrzędnego.
+- Filtrowane są wirtualne adaptery sieciowe (QoS, WFP, Wi-Fi Direct, debuger jądra).
+
+### `log`
+```json
+{"type":"log","level":"info|warn|error|fatal","message":"Czujniki gotowe po 471 ms."}
+```
+
+## Zmiany wersji
+- **1** (etap 1): hello, snapshot, log; auth, setInterval, shutdown.

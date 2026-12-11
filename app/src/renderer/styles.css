@@ -1,0 +1,199 @@
+@import "tailwindcss";
+
+/*
+  SantanaPC — ciemny, techniczny interfejs.
+  Grafit/czerń, precyzyjne ramki 1 px, liczby tabular-nums.
+  Kolory stanu: chłodna zieleń/biel = norma, bursztyn = ostrzeżenie, ostra czerwień = krytyczne.
+*/
+
+:root {
+  color-scheme: dark;
+  --bg: #08090b;
+  --panel: #0d0f12;
+  --panel-2: #12151a;
+  --line: rgb(255 255 255 / 0.07);
+  --line-2: rgb(255 255 255 / 0.12);
+  --text: #e8eaed;
+  --text-2: #9aa0a8;
+  --text-3: #5d636c;
+  --ok: #4ade9b;
+  --cool: #cfe8ff;
+  --warn: #f5b64a;
+  --crit: #ff3b4f;
+  --accent: #7dd3fc;
+  --font-ui: "Geist Variable", "Segoe UI Variable Text", system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", "Cascadia Mono", ui-monospace, monospace;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+  overflow: hidden;
+}
+
+button {
+  cursor: default;
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.drag {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+/* Delikatna siatka w tle — techniczny charakter bez szumu */
+.grid-bg {
+  background-image:
+    linear-gradient(var(--line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 48px 48px;
+  background-position: -1px -1px;
+  mask-image: radial-gradient(ellipse at 50% 0%, #000 0%, transparent 70%);
+}
+
+/* Przełącznik segmentowy trybu */
+.seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.seg-item {
+  position: relative;
+  padding: 5px 14px;
+  font-size: 12px;
+  color: var(--text-2);
+  border-radius: 7px;
+  transition: color 0.15s ease;
+}
+.seg-item:hover,
+.seg-on {
+  color: var(--text);
+}
+.seg-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  background: var(--panel-2);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+/* Pigułki statusu */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--text-3);
+  flex: none;
+}
+.dot.ok {
+  background: var(--ok);
+  box-shadow: 0 0 8px rgb(74 222 155 / 0.6);
+}
+.dot.warn {
+  background: var(--warn);
+  box-shadow: 0 0 8px rgb(245 182 74 / 0.5);
+}
+.dot.crit {
+  background: var(--crit);
+  box-shadow: 0 0 8px rgb(255 59 79 / 0.6);
+}
+.dot.live {
+  animation: live 1.6s ease-in-out infinite;
+}
+@keyframes live {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.v-ok {
+  color: var(--text);
+}
+.v-warn {
+  color: var(--warn);
+}
+.v-crit {
+  color: var(--crit);
+}
+
+.btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  font-size: 12px;
+  color: var(--text);
+  background: var(--panel-2);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+.btn:hover {
+  border-color: rgb(255 255 255 / 0.22);
+}
+.btn-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-2);
+}
+.btn-ghost:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+.scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+}
+
+.row:hover {
+  background: rgb(255 255 255 / 0.025);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot.live {
+    animation: none;
+  }
+}

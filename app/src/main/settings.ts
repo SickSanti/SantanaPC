@@ -1,0 +1,33 @@
+import { app } from 'electron';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DEFAULT_SETTINGS, type Settings } from '../shared/types';
+
+// Ustawienia w %APPDATA%\SantanaPC\settings.json, zapis atomowy (plik tymczasowy + rename).
+
+const file = () => path.join(app.getPath('userData'), 'settings.json');
+let current: Settings = { ...DEFAULT_SETTINGS };
+
+export function loadSettings(): Settings {
+  try {
+    current = { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(file(), 'utf8')), version: 1 };
+  } catch {
+    current = { ...DEFAULT_SETTINGS };
+  }
+  return current;
+}
+
+export const getSettings = () => current;
+
+export function updateSettings(patch: Partial<Settings>): Settings {
+  current = { ...current, ...patch };
+  try {
+    fs.mkdirSync(path.dirname(file()), { recursive: true });
+    const tmp = `${file()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(current, null, 2), 'utf8');
+    fs.renameSync(tmp, file());
+  } catch (err) {
+    console.error('[settings] zapis nieudany', err);
+  }
+  return current;
+}
