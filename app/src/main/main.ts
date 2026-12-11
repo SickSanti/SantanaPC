@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, Notification, powerMonitor, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, shell, Tray } from 'electron';
 import { PROFILE_LABEL, type FanProfile } from '../shared/fans';
 import { FanManager } from './fans';
 import path from 'node:path';
@@ -16,6 +16,10 @@ import { SmartHistory } from './smart-history';
 import { SnapshotStore } from './snapshots';
 import { runAudit } from './audit';
 import { describeIncrease } from '../shared/smart';
+import { StressTest } from './stress';
+import { temperatureIcon, tierFor } from './tray-icon';
+import type { Metrics } from '../shared/metrics';
+import type { TrayTemp } from '../shared/types';
 
 /*
   SantanaPC — proces główny.
@@ -41,6 +45,9 @@ const history: HistoryPoint[] = [];
 let disks: Disk[] | null = null;
 let fans: FanManager | null = null;
 let notifier: Notifier | null = null;
+const stress = new StressTest((s) => win?.webContents.send('stress:state', s));
+let trayKey = '';
+let trayTip = '';
 let startHidden = process.argv.includes('--autostart');
 
 const iconPath = () => path.join(app.getAppPath(), 'resources', 'icon.png');
@@ -76,6 +83,9 @@ function createWindow() {
     win?.hide();
   });
   win.on('closed', () => (win = null));
+  // Stres-test działa tylko na oczach użytkownika.
+  win.on('hide', () => stress.stop('Przerwano: okno zostało schowane.'));
+  win.on('minimize', () => stress.stop('Przerwano: okno zostało zminimalizowane.'));
   // Wylogowanie / wyłączenie Windows: before-quit się wtedy nie wywołuje — oznaczamy czysty koniec tutaj.
   win.on('session-end', () => recorder?.markClean());
 
@@ -91,9 +101,10 @@ function showWindow() {
   win?.focus();
 }
 
+const baseTrayIcon = () => nativeImage.createFromPath(iconPath()).resize({ width: 16, height: 16, quality: 'best' });
+
 function buildTray() {
-  const img = nativeImage.createFromPath(iconPath()).resize({ width: 16, height: 16, quality: 'best' });
-  tray = new Tray(img);
+  tray = new Tray(baseTrayIcon());
   tray.setToolTip('SantanaPC');
   tray.on('click', () => showWindow());
   refreshTray();
@@ -109,7 +120,7 @@ function refreshTray() {
       { label: 'Tryb Anti-Cheat (awaryjny, bez sterownika)', type: 'radio', checked: s.mode === 'safe', click: () => setMode('safe') },
       { type: 'separator' },
       {
-        label: 'Wentylatory',
+        label: fans?.autoTrigger ? `Wentylatory (auto: ${fans.autoTrigger})` : 'Wentylatory',
         submenu: (['bios', 'quiet', 'balanced', 'performance'] as FanProfile[]).map((p) => ({
           label: p === 'bios' ? 'BIOS (bez sterowania)' : PROFILE_LABEL[p],
           type: 'radio' as const,
@@ -117,10 +128,46 @@ function refreshTray() {
           click: () => fans?.setProfile(p),
         })),
       },
+      {
+        label: 'Temperatura na ikonie',
+        submenu: (['off', 'cpu', 'gpu'] as TrayTemp[]).map((v) => ({
+          label: v === 'off' ? 'Wyłączona' : v.toUpperCase(),
+          type: 'radio' as const,
+          checked: s.trayTemp === v,
+          click: () => setTrayTemp(v),
+        })),
+      },
       { type: 'separator' },
       { label: 'Zamknij', click: () => app.quit() },
     ]),
   );
+}
+
+function setTrayTemp(v: TrayTemp) {
+  updateSettings({ trayTemp: v });
+  trayKey = '';
+  if (v === 'off') tray?.setImage(baseTrayIcon());
+  refreshTray();
+  win?.webContents.send('settings:changed', getSettings());
+}
+
+/** Liczba na ikonie zasobnika — przerysowana tylko, gdy zmieni się wartość albo kolor. */
+function updateTray(m: Metrics) {
+  if (!tray) return;
+  const r = (v: number | null) => (v === null ? '—' : `${Math.round(v)} °C`);
+  const tip = `SantanaPC · CPU ${r(m.cpu.temp)} · GPU ${r(m.gpu.temp)}${fans?.autoTrigger ? ` · wentylatory auto: ${fans.autoTrigger}` : ''}`;
+  if (tip !== trayTip) {
+    trayTip = tip;
+    tray.setToolTip(tip);
+  }
+  const which = getSettings().trayTemp;
+  if (which === 'off') return;
+  const v = which === 'cpu' ? m.cpu.temp : m.gpu.temp;
+  const tier = v === null ? 'normal' : tierFor(which, v);
+  const key = `${v === null ? 'x' : Math.round(v)}|${tier}`;
+  if (key === trayKey) return;
+  trayKey = key;
+  tray.setImage(temperatureIcon(v, tier));
 }
 
 function setMode(mode: Mode) {
@@ -148,10 +195,14 @@ function start() {
     () => refreshTray(),
   );
   sidecar.on('fanEvent', (e) => {
+    if (e.kind === 'emergency') stress.stop('Przerwano: alarm termiczny — wentylatory na 100%.');
     if ((e.kind === 'emergency' || e.kind === 'watchdog') && Notification.isSupported())
       new Notification({ title: e.kind === 'emergency' ? 'SantanaPC: wysoka temperatura' : 'SantanaPC: wentylatory wróciły do BIOS', body: e.message, icon: iconPath() }).show();
   });
-  powerMonitor.on('suspend', () => fans?.release());
+  powerMonitor.on('suspend', () => {
+    stress.stop('Przerwano: uśpienie komputera.');
+    fans?.release();
+  });
   powerMonitor.on('resume', () => fans?.resume());
 
   createWindow();
@@ -181,6 +232,8 @@ function start() {
     const m = extractMetrics(snap);
     history.push(toHistoryPoint(m));
     notifier?.onMetrics(m);
+    stress.onTemp(m.cpu.temp);
+    updateTray(m);
     if (history.length > HISTORY_MAX) history.splice(0, history.length - HISTORY_MAX);
     // Okno schowane = nie wysyłamy danych do interfejsu (oszczędność CPU). Czarna skrzynka zapisuje dalej.
     if (win && win.isVisible()) win.webContents.send('sidecar:snapshot', snap);
@@ -254,6 +307,25 @@ function start() {
   ipcMain.on('fans:calibrate', (_e, id: unknown) => fans?.calibrate(id));
   ipcMain.on('fans:cancel-calibration', () => fans?.cancelCalibration());
   ipcMain.on('fans:identify', (_e, id: unknown) => fans?.identify(id));
+  ipcMain.on('fans:set-auto', (_e, patch: unknown) => fans?.setAuto(patch));
+  ipcMain.handle('fans:processes', () => fans?.listProcesses() ?? []);
+  ipcMain.handle('fans:pick-exe', async () => {
+    const r = win
+      ? await dialog.showOpenDialog(win, { title: 'Wybierz program (.exe)', filters: [{ name: 'Programy', extensions: ['exe'] }], properties: ['openFile'] })
+      : null;
+    if (!r || r.canceled || !r.filePaths[0]) return null;
+    return path.basename(r.filePaths[0]);
+  });
+  ipcMain.handle('stress:get', () => stress.state());
+  ipcMain.handle('stress:start', (_e, opts: unknown) => {
+    const o = (opts && typeof opts === 'object' ? opts : {}) as Record<string, unknown>;
+    return stress.start({ level: o.level, seconds: o.seconds, limit: o.limit }, history.length ? (history[history.length - 1].v[0] ?? null) : null);
+  });
+  ipcMain.on('stress:stop', () => stress.stop('Zatrzymano przyciskiem STOP.'));
+  ipcMain.handle('settings:set-tray-temp', (_e, v: unknown) => {
+    if (v === 'off' || v === 'cpu' || v === 'gpu') setTrayTemp(v);
+    return getSettings();
+  });
 
   ipcMain.handle('history:get', () => history);
   ipcMain.handle('disks:get', () => disks);
@@ -318,6 +390,7 @@ app.on('before-quit', (e) => {
   quitting = true;
   recorder?.markClean();
   notifier?.stop();
+  stress.stop('Zamykanie aplikacji.');
   fans?.release();
   e.preventDefault();
   void sidecar.stop().finally(() => app.quit());

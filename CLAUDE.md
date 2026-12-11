@@ -139,6 +139,38 @@ Dwa tryby czujników:
 - Narzędzie programisty: `--diag-procs` (top procesy, narzut, monitory, ReBAR).
 - **Publikacja wydań: na razie wyłączona** (decyzja użytkownika 2026-12-11). W etapie 8 `electron-updater` ma być w kodzie bez adresu publikacji, a „Sprawdź aktualizacje” ma pokazywać „nie skonfigurowano”.
 
+## Etap 7 (wygoda i chłodzenie, protokół v6)
+- **Decyzje użytkownika z 2026-12-12** („rób jak uważasz”):
+  - kolejność: 7 → 8 (1.1.0) → 9–11 (1.2.0);
+  - test etapów 6 i 7 robimy razem;
+  - skaner sterowników w etapie 9: opcjonalne sterowniki z Windows Update **tylko informacyjnie**, z przyciskiem `ms-settings:windowsupdate-optionalupdates`, bez instalacji z SantanaPC.
+- **Menu w grupach** (zwijane, stan w `localStorage`):
+  - Monitoring: Pulpit, Czujniki, Wentylatory;
+  - Diagnostyka: Stabilność (dawniej „Diagnostyka”), Czarna skrzynka, Dyski;
+  - Narzędzia: Konfiguracja, Migawki;
+  - „Ustawienia” na dole.
+  - W etapach 9–11 dojdą: Testy na żywo (Sieć, DPC, USB) w Diagnostyce oraz Sterowniki, Autostart, Porządki i Pierwsza pomoc w Narzędziach.
+- **Wentylatory** (`main/fans.ts`, `shared/fans.ts`):
+  - wygładzanie dla każdego kanału osobno, `stepSmoothing`: czas reakcji τ (w górę τ/2, w dół 2τ), domyślnie 3 s, co odpowiada dawnym wagom 0,5/0,15; histereza H (domyślnie 2 °C), czyli przy spadku krzywa dostaje min(poprzednia, temperatura + H);
+  - źródło `custom`: wybrane czujniki temperatury (max albo średnia, najwyżej 8); gdy żaden nie działa, kanał wraca pod BIOS;
+  - ograniczenie szybkości zmian (+10/−2 %/s) i wszystkie zabezpieczenia sidecara bez zmian.
+- **Profile automatyczne**:
+  - `fans.json`: `rules` (exe → profil, kolejność = priorytet), `fullscreen` (`SHQueryUserNotificationState`), `cooldownSec` (domyślnie 20);
+  - profil działający = `auto ?? profile`; po zniknięciu wyzwalacza powrót następuje po `cooldownSec`;
+  - ręczna zmiana profilu wyłącza regułę do zamknięcia jej programu (`suppressed`);
+  - menu zasobnika pokazuje „Wentylatory (auto: X)”.
+- **Konflikty**: `shared/conflicts.ts` (FanControl, Afterburner, Armoury Crate, MSI Center, iCUE, NZXT CAM, GCC, L-Connect, OpenRGB, SignalRGB…), wykrywane przez `snapshot.running`. Baner pojawia się w Wentylatorach, a na innych zakładkach tylko wtedy, gdy SantanaPC steruje (profil ≠ BIOS).
+- **Temperatura na ikonie** (`main/tray-icon.ts`):
+  - `settings.trayTemp` = off/cpu/gpu;
+  - 7-segmentowe cyfry rysowane w pełnych pikselach dla 16/20/24/32 px, własny koder PNG (`zlib.crc32`);
+  - progi kolorów: CPU 70/85, GPU 70/80;
+  - ikona jest przerysowywana tylko po zmianie wartości albo koloru;
+  - wybór w Ustawieniach i w menu zasobnika.
+- **Stres-test** (`main/stress.ts`):
+  - `worker_threads` z pętlą obliczeń; ¼, ½ albo wszystkie wątki; 30 albo 60 s; próg 60–90 °C (domyślnie 90);
+  - przerywa: STOP, próg temperatury, brak odczytu temperatury przez 3 s, alarm termiczny z sidecara, schowanie lub minimalizacja okna, wyjście z zakładki, uśpienie, zamykanie aplikacji;
+  - bez temperatury CPU (tryb Anti-Cheat) się nie uruchamia.
+
 ## Etapy
 1. **Audyt + szkielet + strumień na żywo w obu trybach**: gotowe.
 2. **Dashboard (sparkline, ostrzeżenia o throttlingu) + czarna skrzynka (bufor 2 min) + zdrowie dysków**: gotowe, przetestowane przez użytkownika 2026-12-11. Wysokie temperatury CPU pod obciążeniem to znany problem: słabe chłodzenie, użytkownik planuje kupić lepsze.
@@ -146,7 +178,7 @@ Dwa tryby czujników:
 4. **Wentylatory: kalibracja, krzywe z histerezą, Mix, profile, fail-safe „Przywróć BIOS”**: gotowe, przetestowane przez użytkownika 2026-12-11.
 5. **Pakowanie: instalator, autostart przez Harmonogram zadań z najwyższymi uprawnieniami (bez UAC przy każdym starcie)**: gotowe, przetestowane przez użytkownika 2026-12-11.
 6. Diagnostyka „level wyżej”: top procesy w czarnej skrzynce, migawki „Przed / Po”, przyrost SMART, audyt konfiguracji, powiadomienia.
-7. Wygoda i chłodzenie: profile wentylatorów pod aplikacje (z czasem schłodzenia), temperatura w ikonie zasobnika, wykrywacz konfliktów PWM, histereza i czas reakcji, wiele czujników jako źródło, stres-test krzywych.
+7. Wygoda i chłodzenie: profile wentylatorów pod aplikacje (z czasem schłodzenia), temperatura w ikonie zasobnika, wykrywacz konfliktów PWM, histereza i czas reakcji, wiele czujników jako źródło, stres-test krzywych, menu w grupach. Gotowe, czeka na wspólny test 6+7.
 8. Dystrybucja: paczka `.santanapc` (gzip JSON, zanonimizowana) z trybem podglądu tylko do odczytu, `electron-updater` (bez publikacji), wersja 1.1.0.
 
 Po każdym etapie podaj użytkownikowi konkretne kroki testu.

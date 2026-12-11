@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AutoProfiles, Conflicts, StressPanel } from './FansExtra';
 import { motion } from 'motion/react';
 import {
   curveFor,
+  DEFAULT_HYSTERESIS,
+  DEFAULT_RESPONSE,
   evalCurve,
   floorFor,
   presetFor,
@@ -60,7 +63,7 @@ export function Fans() {
       <div className="flex flex-wrap items-center gap-3">
         <div className="seg">
           {PROFILES.map((p) => (
-            <button key={p} onClick={() => window.santana.fansSetProfile(p)} className={`seg-item ${st.profile === p ? 'seg-on' : ''}`}>
+            <button key={p} onClick={() => window.santana.fansSetProfile(p)} className={`seg-item ${st.profile === p ? 'seg-on' : ''}`} title={st.auto ? 'Ręczny wybór wyłącza profil automatyczny do zamknięcia programu.' : undefined}>
               {st.profile === p && <motion.span layoutId="fan-profile" className="seg-pill" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
               <span className="relative">{PROFILE_LABEL[p]}</span>
             </button>
@@ -76,6 +79,21 @@ export function Fans() {
           <span>GPU {st.gpuTemp != null ? `${st.gpuTemp.toFixed(0)} °C` : '—'}</span>
         </span>
       </div>
+
+      {st.auto && (
+        <div className="panel flex items-center gap-2.5 px-4 py-2.5 text-[12px]" style={{ borderColor: 'rgb(125 211 252 / 0.35)' }}>
+          <span className="dot live" style={{ background: 'var(--accent)' }} />
+          <span className="flex-1 text-[var(--text-2)]">
+            Profil automatyczny <span className="text-[var(--text)]">{PROFILE_LABEL[st.auto.profile]}</span> — {st.auto.trigger}
+            {st.auto.revertAt ? (
+              <> zamknięty, powrót do „{PROFILE_LABEL[st.baseProfile]}” za <Countdown at={st.auto.revertAt} /></>
+            ) : (
+              <> działa. Po zamknięciu wróci „{PROFILE_LABEL[st.baseProfile]}” (po {st.cooldownSec} s schłodzenia).</>
+            )}
+          </span>
+        </div>
+      )}
+      <Conflicts list={st.conflicts} controlling={st.profile !== 'bios'} />
 
       {st.emergency && (
         <div className="panel flex items-center gap-2.5 px-4 py-3 text-[13px]" style={{ borderColor: 'rgb(255 59 79 / 0.45)' }}>
@@ -107,8 +125,11 @@ export function Fans() {
       )}
 
       {active.map((ch) => (
-        <FanCard key={ch.id} ch={ch} profile={curveProfile} busyOther={st.channels.some((c) => c.busy && c.id !== ch.id)} />
+        <FanCard key={ch.id} ch={ch} profile={curveProfile} busyOther={st.channels.some((c) => c.busy && c.id !== ch.id)} sensors={st.tempSensors} />
       ))}
+
+      <AutoProfiles st={st} />
+      <StressPanel cpuTemp={st.cpuTemp} channels={active} />
 
       {empty.length > 0 && (
         <section className="panel">
@@ -134,7 +155,7 @@ export function Fans() {
 
 // ---------- karta wentylatora ----------
 
-function FanCard({ ch, profile, busyOther }: { ch: FanView; profile: CurveProfile | null; busyOther: boolean }) {
+function FanCard({ ch, profile, busyOther, sensors }: { ch: FanView; profile: CurveProfile | null; busyOther: boolean; sensors: FanState['tempSensors'] }) {
   const [name, setName] = useState(displayName(ch));
   useEffect(() => setName(displayName(ch)), [ch.config.name]); // eslint-disable-line react-hooks/exhaustive-deps
   const role = ch.config.role;
@@ -181,7 +202,7 @@ function FanCard({ ch, profile, busyOther }: { ch: FanView; profile: CurveProfil
           <>
             <span className="pl-2 text-[var(--text-3)]">reaguje na</span>
             <select className="sel" value={ch.config.source ?? 'max'} onChange={(e) => window.santana.fansSetChannel(ch.id, { source: e.target.value as FanSource })}>
-              {(['cpu', 'gpu', 'max'] as FanSource[]).map((s) => (
+              {(['cpu', 'gpu', 'max', 'custom'] as FanSource[]).map((s) => (
                 <option key={s} value={s}>
                   {SOURCE_LABEL[s]}
                 </option>
@@ -211,8 +232,82 @@ function FanCard({ ch, profile, busyOther }: { ch: FanView; profile: CurveProfil
 
       {cal && (cal.phase === 'running' || cal.points.length > 0 || cal.message) && <CalibrationView cal={cal} running={calibrating} />}
 
+      {controllable && <Smoothing ch={ch} sensors={sensors} />}
+
       {profile && controllable && <CurveEditor ch={ch} profile={profile} />}
     </section>
+  );
+}
+
+// ---------- płynność i źródło ----------
+
+function Countdown({ at }: { at: number }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => tick((x) => x + 1), 500);
+    return () => clearInterval(id);
+  }, []);
+  return <span className="num">{Math.max(0, Math.ceil((at - Date.now()) / 1000))} s</span>;
+}
+
+function Smoothing({ ch, sensors }: { ch: FanView; sensors: FanState['tempSensors'] }) {
+  const hyst = ch.config.hysteresis ?? DEFAULT_HYSTERESIS;
+  const resp = ch.config.response ?? DEFAULT_RESPONSE;
+  const custom = ch.config.source === 'custom';
+  const chosen = new Set(ch.config.sensors ?? []);
+  const groups = useMemo(() => {
+    const m = new Map<string, FanState['tempSensors']>();
+    for (const s of sensors) m.set(s.hardware, [...(m.get(s.hardware) ?? []), s]);
+    return [...m.entries()];
+  }, [sensors]);
+  const toggle = (id: string) => {
+    const next = new Set(chosen);
+    if (next.has(id)) next.delete(id);
+    else if (next.size < 8) next.add(id);
+    window.santana.fansSetChannel(ch.id, { sensors: [...next] });
+  };
+  return (
+    <div className="border-t border-[var(--line)] px-4 py-2.5 text-[12px]">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <label className="flex items-center gap-2" title="Wentylator zwalnia dopiero, gdy temperatura spadnie o tyle stopni. Krótkie skoki obciążenia nie „pompują” obrotów.">
+          <span className="text-[var(--text-3)]">Histereza</span>
+          <input type="range" min={0} max={10} step={0.5} defaultValue={hyst} key={`h${hyst}`} onPointerUp={(e) => window.santana.fansSetChannel(ch.id, { hysteresis: Number((e.target as HTMLInputElement).value) })} onKeyUp={(e) => window.santana.fansSetChannel(ch.id, { hysteresis: Number((e.target as HTMLInputElement).value) })} />
+          <span className="num w-[44px] text-[var(--text-2)]">{hyst} °C</span>
+        </label>
+        <label className="flex items-center gap-2" title="Jak szybko wentylator reaguje na zmianę temperatury. Większa wartość = spokojniejsza praca.">
+          <span className="text-[var(--text-3)]">Czas reakcji</span>
+          <input type="range" min={1} max={10} step={0.5} defaultValue={resp} key={`r${resp}`} onPointerUp={(e) => window.santana.fansSetChannel(ch.id, { response: Number((e.target as HTMLInputElement).value) })} onKeyUp={(e) => window.santana.fansSetChannel(ch.id, { response: Number((e.target as HTMLInputElement).value) })} />
+          <span className="num w-[36px] text-[var(--text-2)]">{resp} s</span>
+        </label>
+        {ch.sourceTemp != null && <span className="num ml-auto text-[11px] text-[var(--text-3)]">temperatura dla krzywej: {ch.sourceTemp.toFixed(1)} °C</span>}
+      </div>
+      {custom && (
+        <div className="pt-2.5">
+          <div className="flex items-center gap-3 pb-1.5">
+            <span className="text-[var(--text-3)]">Czujniki ({chosen.size}/8)</span>
+            <select className="sel" value={ch.config.sensorMode ?? 'max'} onChange={(e) => window.santana.fansSetChannel(ch.id, { sensorMode: e.target.value as 'max' | 'avg' })}>
+              <option value="max">najcieplejszy z wybranych</option>
+              <option value="avg">średnia z wybranych</option>
+            </select>
+            {chosen.size === 0 && <span className="text-[var(--warn)]">Wybierz co najmniej jeden — do tego czasu steruje BIOS.</span>}
+          </div>
+          <div className="scroll grid max-h-[180px] gap-x-6 overflow-y-auto" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' }}>
+            {groups.map(([hw, list]) => (
+              <div key={hw} className="py-1">
+                <div className="truncate pb-0.5 text-[11px] text-[var(--text-3)]">{hw}</div>
+                {list.map((s) => (
+                  <label key={s.id} className="flex items-center gap-2 py-0.5">
+                    <input type="checkbox" checked={chosen.has(s.id)} onChange={() => toggle(s.id)} />
+                    <span className="flex-1 truncate text-[var(--text-2)]">{s.name}</span>
+                    <span className="num text-[11px] text-[var(--text-3)]">{s.value != null ? `${s.value.toFixed(0)} °C` : '—'}</span>
+                  </label>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

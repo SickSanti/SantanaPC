@@ -8,7 +8,7 @@ namespace SantanaPC.Sidecar;
 
 public static class ProtocolInfo
 {
-    public const int Version = 5;
+    public const int Version = 6;
 }
 
 // ---------- sidecar → Electron ----------
@@ -51,7 +51,7 @@ public sealed record SignalsDto(
     double? CpuPerformanceLimitPct,
     IReadOnlyList<GpuThrottleDto> Gpu);
 
-public sealed record SnapshotMessage(long Seq, long T, double ElapsedMs, IReadOnlyList<HardwareDto> Hardware, SignalsDto Signals, TopProcessesDto? Top)
+public sealed record SnapshotMessage(long Seq, long T, double ElapsedMs, IReadOnlyList<HardwareDto> Hardware, SignalsDto Signals, TopProcessesDto? Top, IReadOnlyList<string>? Running = null)
 {
     public string Type => "snapshot";
 }
@@ -192,6 +192,11 @@ public sealed record MonitorDto(string Name, string Adapter, int Width, int Heig
 /// <summary>Okno BAR1 karty NVIDIA (256 MB = Resizable BAR wyłączony).</summary>
 public sealed record GpuBarDto(string Name, double? Bar1MB, double? VramMB);
 
+public sealed record ProcessesMessage(IReadOnlyList<string> Names)
+{
+    public string Type => "processes";
+}
+
 public sealed record AuditInfoMessage(IReadOnlyList<MonitorDto> Monitors, IReadOnlyList<GpuBarDto> Gpus)
 {
     public string Type => "auditInfo";
@@ -199,10 +204,11 @@ public sealed record AuditInfoMessage(IReadOnlyList<MonitorDto> Monitors, IReadO
 
 // ---------- Electron → sidecar ----------
 
-public sealed record Command(string Cmd, string? Token, int? Ms, string? Path = null, string? Cdb = null, string? Symbols = null, string? Id = null, double? Duty = null, bool? Enabled = null, string? Sid = null);
+public sealed record Command(string Cmd, string? Token, int? Ms, string? Path = null, string? Cdb = null, string? Symbols = null, string? Id = null, double? Duty = null, bool? Enabled = null, string? Sid = null, IReadOnlyList<string>? Names = null);
 // instalacja: "setAutostart" (enabled, sid), "queryAutostart", "installPawnIo" → actionResult
 // cmd: "auth" (token), "setInterval" (ms), "refreshDisks", "listDumps", "analyzeDump" (path, cdb, symbols),
 //      "enableSmallDumps", "shutdown", "auditProbe" (→ auditInfo),
+//      procesy: "watch" (names) → snapshot.running, "listProcesses" → processes,
 //      wentylatory: "fanSet" (id, duty), "fanAuto" (id), "fanAutoAll", "fanKeepalive", "fanCalibrate" (id),
 //      "fanCancelCalibration", "fanIdentify" (id)
 
@@ -221,6 +227,7 @@ public sealed record Command(string Cmd, string? Token, int? Ms, string? Path = 
 [JsonSerializable(typeof(CalibrationMessage))]
 [JsonSerializable(typeof(FanEventMessage))]
 [JsonSerializable(typeof(AuditInfoMessage))]
+[JsonSerializable(typeof(ProcessesMessage))]
 [JsonSerializable(typeof(Command))]
 public partial class Json : JsonSerializerContext
 {

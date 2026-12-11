@@ -18,27 +18,53 @@ import type { SmartDiskHistory } from '../shared/smart';
 import { Audit } from './views/Audit';
 import { Snapshots } from './views/Snapshots';
 import { SettingsView } from './views/SettingsView';
+import type { FanState } from '../shared/fans';
 
 type View = 'dashboard' | 'sensors' | 'disks' | 'recorder' | 'diag' | 'fans' | 'audit' | 'snapshots' | 'settings';
 
-const NAV: { id: View; label: string; hint?: string; disabled?: boolean }[] = [
-  { id: 'dashboard', label: 'Pulpit' },
-  { id: 'sensors', label: 'Czujniki' },
-  { id: 'disks', label: 'Dyski' },
-  { id: 'diag', label: 'Diagnostyka' },
-  { id: 'recorder', label: 'Czarna skrzynka' },
-  { id: 'audit', label: 'Konfiguracja' },
-  { id: 'snapshots', label: 'Migawki' },
-  { id: 'fans', label: 'Wentylatory' },
-  { id: 'settings', label: 'Ustawienia' },
+interface NavItem {
+  id: View;
+  label: string;
+}
+
+// Menu w trzech grupach (zwijanych). Ustawienia osobno, na dole.
+const GROUPS: { id: string; label: string; items: NavItem[] }[] = [
+  {
+    id: 'mon',
+    label: 'Monitoring',
+    items: [
+      { id: 'dashboard', label: 'Pulpit' },
+      { id: 'sensors', label: 'Czujniki' },
+      { id: 'fans', label: 'Wentylatory' },
+    ],
+  },
+  {
+    id: 'diag',
+    label: 'Diagnostyka',
+    items: [
+      { id: 'diag', label: 'Stabilność' },
+      { id: 'recorder', label: 'Czarna skrzynka' },
+      { id: 'disks', label: 'Dyski' },
+    ],
+  },
+  {
+    id: 'tools',
+    label: 'Narzędzia',
+    items: [
+      { id: 'audit', label: 'Konfiguracja' },
+      { id: 'snapshots', label: 'Migawki' },
+    ],
+  },
 ];
+
+const COLLAPSED_KEY = 'santana.nav.collapsed';
 
 const TITLES: Record<View, [string, string]> = {
   dashboard: ['Pulpit', 'Na żywo'],
   sensors: ['Czujniki', 'Wszystkie odczyty'],
   disks: ['Dyski', 'Zdrowie SMART'],
   recorder: ['Czarna skrzynka', 'Ostatnie 2 minuty przed awarią'],
-  diag: ['Diagnostyka', 'Stabilność systemu'],
+  diag: ['Stabilność', 'Awarie, BSOD, błędy sprzętowe'],
   fans: ['Wentylatory', 'Krzywe i profile'],
   audit: ['Sprawdź konfigurację', 'Tylko odczyt'],
   snapshots: ['Migawki', 'Przed / Po'],
@@ -52,6 +78,29 @@ export function App() {
   const [view, setView] = useState<View>('dashboard');
   const [raw, setRaw] = useState(false);
   const [focusIncident, setFocusIncident] = useState<string | null>(null);
+
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]'));
+    } catch {
+      return new Set();
+    }
+  });
+  const toggleGroup = (id: string) =>
+    setCollapsed((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
+      return next;
+    });
+
+  const [fanSt, setFanSt] = useState<FanState | null>(null);
+  useEffect(() => {
+    void window.santana.fansGet().then((s) => s && setFanSt(s));
+    const offs = [window.santana.onFans(setFanSt), window.santana.onSettings(setSettings)];
+    return () => offs.forEach((f) => f());
+  }, []);
 
   const [smart, setSmart] = useState<SmartDiskHistory[]>([]);
   useEffect(() => {
@@ -97,6 +146,7 @@ export function App() {
   const grown = new Set(smart.filter((h) => h.increases.some((i) => !i.acked)).map((h) => h.key));
   const badDisks = (disks ?? []).filter((d) => judgeDisk(d).health === 'bad' || (d.key && grown.has(d.key))).length;
   const activeAlerts = alerts.filter((a) => a.active).length;
+  const badgeFor = (id: View) => (id === 'disks' ? badDisks : id === 'dashboard' ? activeAlerts : 0);
 
   const openIncident = (id: string) => {
     setFocusIncident(id);
@@ -120,25 +170,26 @@ export function App() {
       </AnimatePresence>
 
       <div className="relative flex min-h-0 flex-1">
-        <nav className="flex w-[196px] flex-none flex-col gap-0.5 px-3 pt-4 pb-3">
-          {NAV.map((n) => {
-            const on = view === n.id;
-            const badge = n.id === 'disks' && badDisks ? badDisks : n.id === 'dashboard' && activeAlerts ? activeAlerts : 0;
+        <nav className="scroll flex w-[196px] flex-none flex-col gap-0.5 overflow-y-auto px-3 pt-3 pb-3">
+          {GROUPS.map((g) => {
+            const shut = collapsed.has(g.id);
+            const sum = g.items.reduce((a, n) => a + badgeFor(n.id), 0);
             return (
-              <button key={n.id} disabled={n.disabled} onClick={() => !n.disabled && setView(n.id as View)} className={`nav-item ${on ? 'nav-on' : ''}`}>
-                {on && <motion.span layoutId="nav-pill" className="nav-pill" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
-                <span className="relative flex-1 text-left">{n.label}</span>
-                {n.hint && <span className="relative text-[10px] text-[var(--text-3)]">{n.hint}</span>}
-                {badge > 0 && (
-                  <span className="num relative flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[rgb(255_59_79/0.16)] px-1 text-[10px] text-[var(--crit)]">
-                    {badge}
-                  </span>
-                )}
-              </button>
+              <div key={g.id} className="flex flex-col gap-0.5 pb-2">
+                <button className="label flex items-center gap-1.5 px-3 pt-1 pb-1 text-left hover:text-[var(--text-2)]" onClick={() => toggleGroup(g.id)} aria-expanded={!shut}>
+                  <span className="flex-1">{g.label}</span>
+                  {shut && sum > 0 && <span className="num text-[var(--crit)]">{sum}</span>}
+                  <span className="text-[9px]">{shut ? '▸' : '▾'}</span>
+                </button>
+                {!shut && g.items.map((n) => <NavButton key={n.id} n={n} on={view === n.id} badge={badgeFor(n.id)} onClick={() => setView(n.id)} />)}
+              </div>
             );
           })}
 
-          <div className="mt-auto flex flex-col gap-2 border-t border-[var(--line)] px-2 pt-3">
+          <div className="mt-auto">
+            <NavButton n={{ id: 'settings', label: 'Ustawienia' }} on={view === 'settings'} badge={0} onClick={() => setView('settings')} />
+          </div>
+          <div className="mt-2 flex flex-col gap-2 border-t border-[var(--line)] px-2 pt-3">
             <button className="flex items-center justify-between gap-2 text-[12px] text-[var(--text-2)]" onClick={() => setAdvanced(!advanced)}>
               Zaawansowane
               <span className="switch" data-on={advanced} />
@@ -161,6 +212,17 @@ export function App() {
 
         <main className="scroll relative min-h-0 flex-1 overflow-y-auto pr-6 pb-6">
           {status && <Notices status={status} />}
+          {view !== 'fans' && fanSt && fanSt.profile !== 'bios' && fanSt.conflicts.length > 0 && (
+            <div className="panel mt-3 flex items-center gap-2.5 px-4 py-2 text-[12px] text-[var(--text-2)]" style={{ borderColor: 'rgb(245 182 74 / 0.35)' }}>
+              <span className="dot warn" />
+              <span className="flex-1">
+                {fanSt.conflicts.map((x) => x.product).join(', ')} może walczyć z SantanaPC o obroty wentylatorów.
+              </span>
+              <button className="btn btn-ghost h-6 px-2 text-[11px]" onClick={() => setView('fans')}>
+                Szczegóły
+              </button>
+            </div>
+          )}
           <AnimatePresence>
             {newIncident && (
               <motion.div
@@ -250,6 +312,18 @@ export function App() {
         )}
       </footer>
     </div>
+  );
+}
+
+function NavButton({ n, on, badge, onClick }: { n: NavItem; on: boolean; badge: number; onClick: () => void }) {
+  return (
+    <button onClick={onClick} className={`nav-item ${on ? 'nav-on' : ''}`}>
+      {on && <motion.span layoutId="nav-pill" className="nav-pill" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
+      <span className="relative flex-1 text-left">{n.label}</span>
+      {badge > 0 && (
+        <span className="num relative flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[rgb(255_59_79/0.16)] px-1 text-[10px] text-[var(--crit)]">{badge}</span>
+      )}
+    </button>
   );
 }
 

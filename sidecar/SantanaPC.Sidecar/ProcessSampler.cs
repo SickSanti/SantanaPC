@@ -25,6 +25,29 @@ public sealed class ProcessSampler : IDisposable
     private nint _buf;
     private int _bufSize = 1 << 20;
     private readonly Dictionary<long, string> _names = new();
+    private HashSet<string> _running = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> _watch = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Nazwy plików, których obecność raportujemy w każdej próbce (reguły profili wentylatorów, wykrywacz konfliktów).</summary>
+    public void SetWatch(IEnumerable<string> names) => _watch = new HashSet<string>(names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Które z obserwowanych procesów działały w ostatniej próbce (nazwy małymi literami).</summary>
+    public List<string> Running() => _watch.Count == 0 ? new() : _running.Where(_watch.Contains).Select(n => n.ToLowerInvariant()).OrderBy(n => n).ToList();
+
+    /// <summary>Wszystkie nazwy uruchomionych procesów (do wyboru reguły), bez procesów systemowych.</summary>
+    public List<string> AllNames() => _running
+        .Where(n => n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !SystemNames.Contains(n))
+        .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+        .ToList();
+
+    private static readonly HashSet<string> SystemNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "svchost.exe", "csrss.exe", "smss.exe", "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe", "fontdrvhost.exe",
+        "dwm.exe", "conhost.exe", "RuntimeBroker.exe", "dllhost.exe", "sihost.exe", "taskhostw.exe", "ctfmon.exe", "WmiPrvSE.exe",
+        "SearchIndexer.exe", "spoolsv.exe", "audiodg.exe", "WUDFHost.exe", "dasHost.exe", "SecurityHealthService.exe", "MsMpEng.exe",
+        "NisSrv.exe", "smartscreen.exe", "SearchHost.exe", "StartMenuExperienceHost.exe", "ShellExperienceHost.exe", "TextInputHost.exe",
+        "LsaIso.exe", "Registry", "MemCompression", "System", "Idle", "SantanaPC.Sidecar.exe",
+    };
 
     private nint _gpuQuery;
     private nint _gpuCounter;
@@ -56,12 +79,14 @@ public sealed class ProcessSampler : IDisposable
             var cpuByName = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             var ramByName = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             var nextTimes = new Dictionary<(long, long), long>(procs.Count);
+            var running = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var span = (now - _prevTick) * 10_000.0 * _cpus; // ms → jednostki 100 ns × liczba wątków
             _names.Clear();
             foreach (var p in procs)
             {
                 if (p.Pid == 0) continue; // „Proces bezczynności systemu”
                 _names[p.Pid] = p.Name;
+                running.Add(p.Name);
                 nextTimes[(p.Pid, p.Create)] = p.Time;
                 if (_prevTick > 0 && span > 0 && _prevTimes.TryGetValue((p.Pid, p.Create), out var before))
                 {
@@ -70,6 +95,7 @@ public sealed class ProcessSampler : IDisposable
                 }
                 ramByName[p.Name] = ramByName.GetValueOrDefault(p.Name) + p.PrivateWs / 1048576.0;
             }
+            _running = running;
             var first = _prevTick == 0;
             _prevTimes = nextTimes;
             _prevTick = now;

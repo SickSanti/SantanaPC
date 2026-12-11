@@ -1,6 +1,6 @@
 // Komunikaty sidecara (C#) — lustro sidecar/SantanaPC.Sidecar/Protocol.cs. Opis: /protocol.md.
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 export type Mode = 'safe' | 'full';
 
@@ -97,6 +97,13 @@ export interface SnapshotMessage {
   signals: Signals;
   /** null w pierwszej próbce i gdy lista procesów jest niedostępna */
   top: TopProcesses | null;
+  /** Które z obserwowanych procesów (komenda „watch”) działają — małe litery. Od v6. */
+  running: string[] | null;
+}
+
+export interface ProcessesMessage {
+  type: 'processes';
+  names: string[];
 }
 
 export interface SmartAttr {
@@ -272,6 +279,7 @@ export interface AuditInfoMessage {
 
 export type SidecarMessage =
   | AuditInfoMessage
+  | ProcessesMessage
   | HelloMessage
   | SnapshotMessage
   | LogMessage

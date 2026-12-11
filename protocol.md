@@ -1,4 +1,4 @@
-# Protokół sidecar ↔ Electron (wersja 5)
+# Protokół sidecar ↔ Electron (wersja 6)
 
 Transport: **Named Pipe** `\\.\pipe\santanapc-<uuid>` (nazwa losowa przy każdym uruchomieniu).
 Kodowanie: UTF-8, **JSON Lines** (jeden obiekt JSON na linię, zakończony `\n`). Nazwy pól camelCase.
@@ -105,9 +105,15 @@ Klucz służy tylko do historii SMART (`smart-history.json`) i migawek; nie traf
 Monitory: `EnumDisplaySettings` (bieżący tryb + najwyższe odświeżanie w tej rozdzielczości), nazwa z EDID (`DisplayConfigGetDeviceInfo`).
 ReBAR: NVML `nvmlDeviceGetBAR1MemoryInfo` (256 MB = wyłączony). Bez administratora.
 
+### Obserwowane procesy (od v6)
+- `{"cmd":"watch","names":["cs2.exe","fancontrol.exe",…]}` ustawia listę nazw plików. Od tej chwili `snapshot.running` = te z nich, które działają (małe litery). Lista pochodzi z reguł profili wentylatorów i z listy programów sterujących wentylatorami (`shared/conflicts.ts`). Electron wysyła ją po każdym starcie sidecara i po zmianie reguł.
+- `{"cmd":"listProcesses"}` → `{"type":"processes","names":[…]}`: uruchomione programy `.exe` bez procesów systemowych (do wyboru reguły).
+- Źródło: to samo wywołanie `NtQuerySystemInformation` co top procesy (bez dodatkowego kosztu).
+
 ## Zmiany wersji
 - **1** (etap 1): hello, snapshot, log; auth, setInterval, shutdown.
 - **2** (etap 2): `snapshot.signals`, komunikat `disks`, komenda `refreshDisks`.
 - **3** (etap 3): `listDumps`, `analyzeDump`, `enableSmallDumps`; `Disk.driveNumber`.
 - **4** (etap 4): wentylatory: `fans`, `calibration`, `fanEvent`, komendy `fan*`.
 - **5** (etap 6): `snapshot.top`, `Disk.key`, komenda `auditProbe` → `auditInfo`.
+- **6** (etap 7): `snapshot.running`, komendy `watch` i `listProcesses` → `processes`.

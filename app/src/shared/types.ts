@@ -1,12 +1,31 @@
 import type { Disk, DumpAnalysis, HelloMessage, Mode, SnapshotMessage, TopProcesses } from './protocol';
 import type { CdbInfo, DiagReport, DumpsResult } from './diag';
-import type { CurvePoint, CurveProfile, FanProfile, FanRole, FanSource, FanState } from './fans';
+import type { AppRule, CurvePoint, CurveProfile, FanProfile, FanRole, FanSource, FanState } from './fans';
 import type { HistoryPoint } from './metrics';
 import type { AuditReport } from './audit';
 import type { PcSnapshot, SnapshotSummary } from './snapshots';
 import type { SmartDiskHistory } from './smart';
 
 export type NotifyKind = 'whea' | 'tdr' | 'throttle' | 'smart';
+
+export type TrayTemp = 'off' | 'cpu' | 'gpu';
+
+export type StressLevel = 'light' | 'medium' | 'high';
+
+export interface StressState {
+  running: boolean;
+  level: StressLevel;
+  seconds: 30 | 60;
+  /** próg przerwania, °C (60–90) */
+  limit: number;
+  startedAt: number | null;
+  endsAt: number | null;
+  threads: number;
+  startTemp: number | null;
+  maxTemp: number | null;
+  lastTemp: number | null;
+  result: { ok: boolean; reason: string; at: number } | null;
+}
 
 export interface NotifySettings {
   whea: boolean;
@@ -44,6 +63,8 @@ export interface Settings {
   welcomed: boolean;
   /** Powiadomienia systemowe (od 1.1). */
   notify: NotifySettings;
+  /** Temperatura na ikonie zasobnika (od 1.1). */
+  trayTemp: TrayTemp;
 }
 
 export interface AppInfo {
@@ -65,6 +86,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autostart: null,
   welcomed: false,
   notify: { whea: true, tdr: true, throttle: true, smart: true, dnd: true },
+  trayTemp: 'off',
 };
 
 export type SidecarPhase =
@@ -161,7 +183,20 @@ export interface SantanaApi {
   fansGet(): Promise<FanState | null>;
   onFans(cb: (s: FanState) => void): () => void;
   fansSetProfile(p: FanProfile): void;
-  fansSetChannel(id: string, patch: { name?: string; role?: FanRole; source?: FanSource }): void;
+  fansSetChannel(
+    id: string,
+    patch: { name?: string; role?: FanRole; source?: FanSource; hysteresis?: number; response?: number; sensors?: string[]; sensorMode?: 'max' | 'avg' },
+  ): void;
+  fansSetAuto(patch: { rules?: AppRule[]; fullscreen?: { enabled: boolean; profile: FanProfile }; cooldownSec?: number }): void;
+  fansListProcesses(): Promise<string[]>;
+  /** Okno wyboru pliku .exe → sama nazwa pliku (albo null). */
+  fansPickExe(): Promise<string | null>;
+  stressGet(): Promise<StressState>;
+  stressStart(opts: { level: StressLevel; seconds: 30 | 60; limit: number }): Promise<StressState>;
+  stressStop(): void;
+  onStress(cb: (s: StressState) => void): () => void;
+  setTrayTemp(v: TrayTemp): Promise<Settings>;
+  onSettings(cb: (s: Settings) => void): () => void;
   /** points = null → przywróć domyślną krzywą profilu */
   fansSetCurve(id: string, profile: CurveProfile, points: CurvePoint[] | null): void;
   fansCalibrate(id: string): void;

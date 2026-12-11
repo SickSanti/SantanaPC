@@ -1,12 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { CONFLICT_EXES, detectConflicts, type DetectedConflict } from '../shared/conflicts';
 import {
+  clamp,
   curveFor,
+  DEFAULT_COOLDOWN,
   defaultSource,
   evalCurve,
   floorFor,
   isManaged,
   sanitizeCurve,
+  stepSmoothing,
+  type AppRule,
   type ChannelConfig,
   type CurveProfile,
   type FanConfig,
@@ -15,22 +20,30 @@ import {
   type FanSource,
   type FanState,
   type FanView,
+  type SmoothState,
 } from '../shared/fans';
 import { extractMetrics } from '../shared/metrics';
 import type { Calibration, FansMessage, SnapshotMessage } from '../shared/protocol';
+import { fullscreenActive } from './notify';
 import type { SidecarManager } from './sidecar';
 
 /*
   Pętla sterowania wentylatorami (proces główny, co próbkę ~1 s).
   Sidecar tylko wykonuje polecenia i pilnuje bezpieczeństwa (watchdog 6 s, awaria termiczna, powrót do BIOS przy wyjściu).
 
-  Płynność: temperatura wygładzana (szybko w górę, powoli w dół), moc rośnie do 10%/s, spada do 2%/s,
-  a drobne spadki (< 2%) są ignorowane — wentylator nie „pływa” przy skokach temperatury procesora.
+  Płynność (od 1.1 osobno dla każdego kanału): temperatura źródła wygładzana z czasem reakcji τ (w górę τ/2, w dół 2τ)
+  i z histerezą H (zwalnia dopiero po spadku o H °C). Dalej jak dotąd: moc rośnie do 10%/s, spada do 2%/s,
+  drobne spadki (< 2%) są ignorowane.
+
+  Profile automatyczne: reguła „program.exe → profil” albo „dowolna aplikacja pełnoekranowa → profil”.
+  Po zamknięciu programu profil podstawowy wraca dopiero po czasie schłodzenia (domyślnie 20 s).
+  Ręczna zmiana profilu w trakcie wygrywa — reguła tego programu ożyje dopiero po jego ponownym uruchomieniu.
 */
 
 const ROLES: FanRole[] = ['cpu', 'case', 'gpu', 'pump', 'none'];
-const SOURCES: FanSource[] = ['cpu', 'gpu', 'max'];
+const SOURCES: FanSource[] = ['cpu', 'gpu', 'max', 'custom'];
 const PROFILES: FanProfile[] = ['bios', 'quiet', 'balanced', 'performance'];
+const SKIP_SENSOR = /Distance to TjMax|Limit|Warning|Critical|Resolution|Max$|Average$/i;
 
 export class FanManager {
   private readonly file: string;
@@ -40,12 +53,19 @@ export class FanManager {
   private sent = new Map<string, number>();
   private targets = new Map<string, number>();
   private cal = new Map<string, Calibration>();
+  private smooth = new Map<string, SmoothState>();
+  private lastT = 0;
   private cpu: number | null = null;
   private gpu: number | null = null;
   private paused = false;
   private mode: 'safe' | 'full' | null = null;
   private pid: number | null = null;
   private lastEvent: FanState['lastEvent'] = null;
+  private auto: FanState['auto'] = null;
+  /** Wyzwalacz wyłączony ręczną zmianą profilu — do czasu, aż zniknie. */
+  private suppressed: string | null = null;
+  private conflicts: DetectedConflict[] = [];
+  private tempSensors: FanState['tempSensors'] = [];
 
   constructor(
     userData: string,
@@ -58,6 +78,9 @@ export class FanManager {
       const raw = JSON.parse(fs.readFileSync(this.file, 'utf8').replace(/^﻿/, ''));
       if (PROFILES.includes(raw.profile)) this.cfg.profile = raw.profile;
       if (raw.channels && typeof raw.channels === 'object') this.cfg.channels = raw.channels;
+      if (Array.isArray(raw.rules)) this.cfg.rules = raw.rules.map(sanitizeRule).filter(Boolean) as AppRule[];
+      if (raw.fullscreen && PROFILES.includes(raw.fullscreen.profile)) this.cfg.fullscreen = { enabled: !!raw.fullscreen.enabled, profile: raw.fullscreen.profile };
+      if (typeof raw.cooldownSec === 'number') this.cfg.cooldownSec = clamp(Math.round(raw.cooldownSec), 0, 600);
     } catch {
       /* pierwszy start */
     }
@@ -87,13 +110,19 @@ export class FanManager {
         this.pid = pid;
         this.sent.clear();
         this.meta = null;
+        if (pid) this.sendWatch();
       }
       this.mode = st.hello?.mode ?? null;
     });
   }
 
-  get profile() {
-    return this.cfg.profile;
+  /** Profil faktycznie działający (automatyczny albo podstawowy). */
+  get profile(): FanProfile {
+    return this.auto?.profile ?? this.cfg.profile;
+  }
+
+  get autoTrigger(): string | null {
+    return this.auto?.trigger ?? null;
   }
 
   private channel(id: string): ChannelConfig {
@@ -110,39 +139,113 @@ export class FanManager {
     }
   }
 
+  /** Sidecar raportuje w każdej próbce, które z tych procesów działają. */
+  private sendWatch() {
+    const names = [...new Set([...(this.cfg.rules ?? []).map((r) => r.exe.toLowerCase()), ...CONFLICT_EXES])];
+    this.sidecar.send({ cmd: 'watch', names });
+  }
+
   // ---------- pętla ----------
 
   onSnapshot(snap: SnapshotMessage) {
     const m = extractMetrics(snap);
+    const dt = this.lastT ? (snap.t - this.lastT) / 1000 : 1;
+    this.lastT = snap.t;
+    // Do wyświetlania: dotychczasowe wygładzenie wspólne dla CPU i GPU.
     const ema = (prev: number | null, raw: number | null) => (raw == null ? null : prev == null ? raw : prev + (raw > prev ? 0.5 : 0.15) * (raw - prev));
     this.cpu = ema(this.cpu, m.cpu.temp);
     this.gpu = ema(this.gpu, m.gpu.temp);
 
     const sensors = new Map<string, number | null>();
-    for (const h of snap.hardware) for (const s of h.sensors) if (s.type === 'Fan' || s.type === 'Control') sensors.set(s.id, s.value);
+    const temps: FanState['tempSensors'] = [];
+    for (const h of snap.hardware)
+      for (const s of h.sensors) {
+        if (s.type === 'Fan' || s.type === 'Control') sensors.set(s.id, s.value);
+        else if (s.type === 'Temperature') {
+          sensors.set(s.id, s.value);
+          if (!SKIP_SENSOR.test(s.name) && h.type !== 'Network') temps.push({ id: s.id, name: s.name, hardware: h.name, value: s.value });
+        }
+      }
+    this.tempSensors = temps;
     for (const ch of this.meta?.channels ?? []) {
       const fanId = ch.fanSensorId ?? ch.id.replace('/control/', '/fan/');
       this.live.set(ch.id, { rpm: sensors.get(fanId) ?? null, duty: sensors.get(ch.id) ?? null });
     }
 
+    // Temperatura każdego kanału: surowa wartość źródła → wygładzanie i histereza.
+    for (const ch of this.meta?.channels ?? []) {
+      const c = this.cfg.channels[ch.id];
+      if (!c?.role) continue;
+      const raw = this.rawTemp(c, m.cpu.temp, m.gpu.temp, sensors);
+      this.smooth.set(ch.id, stepSmoothing(this.smooth.get(ch.id) ?? { smooth: null, eff: null }, raw, dt, c));
+    }
+
+    const running = snap.running ?? [];
+    this.conflicts = detectConflicts(running);
+    this.evalRules(running, snap.t);
+
     if (this.meta && !this.paused && !this.meta.emergency) this.control();
     this.emit();
   }
 
-  private temp(src: FanSource): number | null {
-    if (src === 'cpu') return this.cpu;
-    if (src === 'gpu') return this.gpu;
-    if (this.cpu == null) return null; // „cieplejszy” bez procesora byłby mylący
-    return Math.max(this.cpu, this.gpu ?? 0);
+  private rawTemp(c: ChannelConfig, cpu: number | null, gpu: number | null, sensors: Map<string, number | null>): number | null {
+    const src = c.source ?? defaultSource(c.role ?? 'case');
+    if (src === 'cpu') return cpu;
+    if (src === 'gpu') return gpu;
+    if (src === 'custom') {
+      const v = (c.sensors ?? []).map((id) => sensors.get(id)).filter((x): x is number => typeof x === 'number' && Number.isFinite(x));
+      if (!v.length) return null; // żaden wybrany czujnik nie działa → BIOS
+      return c.sensorMode === 'avg' ? v.reduce((a, b) => a + b, 0) / v.length : Math.max(...v);
+    }
+    if (cpu == null) return null; // „cieplejszy” bez procesora byłby mylący
+    return Math.max(cpu, gpu ?? 0);
+  }
+
+  private evalRules(running: string[], now: number) {
+    const set = new Set(running);
+    let trigger: { key: string; profile: FanProfile } | null = null;
+    for (const r of this.cfg.rules ?? []) {
+      if (r.enabled && set.has(r.exe.toLowerCase())) {
+        trigger = { key: r.exe, profile: r.profile };
+        break;
+      }
+    }
+    if (!trigger && this.cfg.fullscreen?.enabled && fullscreenActive()) trigger = { key: 'aplikacja pełnoekranowa', profile: this.cfg.fullscreen.profile };
+
+    if (this.suppressed && trigger?.key !== this.suppressed) this.suppressed = null;
+    if (trigger && trigger.key === this.suppressed) trigger = null;
+
+    const before = this.profile;
+    if (trigger) {
+      this.auto = { profile: trigger.profile, trigger: trigger.key, revertAt: null };
+    } else if (this.auto) {
+      // Czas schłodzenia: gorący układ nie zostaje nagle z cichymi wentylatorami.
+      if (this.auto.revertAt === null) this.auto = { ...this.auto, revertAt: now + (this.cfg.cooldownSec ?? DEFAULT_COOLDOWN) * 1000 };
+      else if (now >= this.auto.revertAt) this.auto = null;
+    }
+    if (this.profile !== before) this.profileChanged();
+  }
+
+  /** Zmiana profilu działającego: BIOS = oddajemy wszystko od razu. */
+  private profileChanged() {
+    if (this.profile === 'bios') {
+      this.sidecar.send({ cmd: 'fanAutoAll' });
+      this.sent.clear();
+    }
+    this.onProfile(this.profile);
+  }
+
+  private channelTemp(id: string): number | null {
+    return this.smooth.get(id)?.eff ?? null;
   }
 
   private control() {
-    const profile = this.cfg.profile;
+    const profile = this.profile;
     let any = false;
     this.targets.clear();
     for (const ch of this.meta!.channels) {
       const c = this.cfg.channels[ch.id];
-      const t = c ? this.temp(c.source ?? defaultSource(c.role ?? 'case')) : null;
+      const t = c ? this.channelTemp(ch.id) : null;
       if (ch.busy) continue;
       if (!c || !isManaged(c, profile) || t == null) {
         if (this.sent.has(ch.id)) {
@@ -173,13 +276,15 @@ export class FanManager {
 
   setProfile(p: unknown) {
     if (!PROFILES.includes(p as FanProfile)) return;
+    const before = this.profile;
     this.cfg.profile = p as FanProfile;
-    this.save();
-    if (p === 'bios') {
-      this.sidecar.send({ cmd: 'fanAutoAll' });
-      this.sent.clear();
+    // Ręczna zmiana wygrywa z regułą, dopóki jej program działa.
+    if (this.auto) {
+      this.suppressed = this.auto.revertAt === null ? this.auto.trigger : null;
+      this.auto = null;
     }
-    this.onProfile(this.cfg.profile);
+    this.save();
+    if (this.profile !== before || p === 'bios') this.profileChanged();
     this.emit();
   }
 
@@ -193,6 +298,11 @@ export class FanManager {
       c.source = defaultSource(c.role);
     }
     if (SOURCES.includes(p.source as FanSource)) c.source = p.source as FanSource;
+    if (typeof p.hysteresis === 'number' && Number.isFinite(p.hysteresis)) c.hysteresis = clamp(Math.round(p.hysteresis * 2) / 2, 0, 10);
+    if (typeof p.response === 'number' && Number.isFinite(p.response)) c.response = clamp(Math.round(p.response * 2) / 2, 1, 10);
+    if (Array.isArray(p.sensors)) c.sensors = p.sensors.filter((s): s is string => typeof s === 'string').slice(0, 8);
+    if (p.sensorMode === 'max' || p.sensorMode === 'avg') c.sensorMode = p.sensorMode;
+    this.smooth.delete(id); // nowe źródło / parametry — wygładzanie od nowa
     this.save();
     this.emit();
   }
@@ -209,6 +319,30 @@ export class FanManager {
     }
     this.save();
     this.emit();
+  }
+
+  /** Reguły profili automatycznych, pełny ekran i czas schłodzenia. */
+  setAuto(patch: unknown) {
+    if (!patch || typeof patch !== 'object') return;
+    const p = patch as Record<string, unknown>;
+    if (Array.isArray(p.rules)) {
+      const seen = new Set<string>();
+      this.cfg.rules = (p.rules.map(sanitizeRule).filter(Boolean) as AppRule[]).filter((r) => !seen.has(r.exe.toLowerCase()) && seen.add(r.exe.toLowerCase())).slice(0, 30);
+      this.sendWatch();
+    }
+    if (p.fullscreen && typeof p.fullscreen === 'object') {
+      const f = p.fullscreen as Record<string, unknown>;
+      this.cfg.fullscreen = { enabled: !!f.enabled, profile: PROFILES.includes(f.profile as FanProfile) ? (f.profile as FanProfile) : 'performance' };
+    }
+    if (typeof p.cooldownSec === 'number' && Number.isFinite(p.cooldownSec)) this.cfg.cooldownSec = clamp(Math.round(p.cooldownSec), 0, 600);
+    this.save();
+    this.emit();
+  }
+
+  async listProcesses(): Promise<string[]> {
+    const wait = this.sidecar.waitFor('processes', () => true, 5000);
+    if (!this.sidecar.send({ cmd: 'listProcesses' })) return [];
+    return (await wait)?.names ?? [];
   }
 
   calibrate(id: unknown) {
@@ -242,10 +376,11 @@ export class FanManager {
 
   state(): FanState {
     const meta = this.meta;
+    const profile = this.profile;
     const channels: FanView[] = (meta?.channels ?? []).map((ch) => {
       const config = this.cfg.channels[ch.id] ?? {};
       const live = this.live.get(ch.id);
-      const managed = isManaged(config, this.cfg.profile) && this.sent.has(ch.id);
+      const managed = isManaged(config, profile) && this.sent.has(ch.id);
       return {
         ...ch,
         rpm: live?.rpm ?? ch.rpm,
@@ -253,7 +388,7 @@ export class FanManager {
         config,
         managed,
         target: managed ? (this.targets.get(ch.id) ?? null) : null,
-        sourceTemp: this.temp(config.source ?? defaultSource(config.role ?? 'case')),
+        sourceTemp: this.channelTemp(ch.id),
         calibration: this.cal.get(ch.id) ?? config.calibration ?? null,
       };
     });
@@ -263,17 +398,32 @@ export class FanManager {
     return {
       available: !!meta && meta.channels.length > 0,
       note,
-      profile: this.cfg.profile,
+      profile,
       channels,
       emergency: meta?.emergency ?? false,
       recoveredFromCrash: meta?.recoveredFromCrash ?? false,
       cpuTemp: this.cpu == null ? null : Math.round(this.cpu * 10) / 10,
       gpuTemp: this.gpu == null ? null : Math.round(this.gpu * 10) / 10,
       lastEvent: this.lastEvent,
+      baseProfile: this.cfg.profile,
+      auto: this.auto,
+      rules: this.cfg.rules ?? [],
+      fullscreen: this.cfg.fullscreen ?? { enabled: false, profile: 'performance' },
+      cooldownSec: this.cfg.cooldownSec ?? DEFAULT_COOLDOWN,
+      conflicts: this.conflicts,
+      tempSensors: this.tempSensors,
     };
   }
 
   private emit() {
     this.push(this.state());
   }
+}
+
+function sanitizeRule(r: unknown): AppRule | null {
+  if (!r || typeof r !== 'object') return null;
+  const x = r as Record<string, unknown>;
+  const exe = typeof x.exe === 'string' ? x.exe.trim().split(/[\\/]/).pop()! : '';
+  if (!/^[^<>:"|?*]{1,80}\.exe$/i.test(exe)) return null;
+  return { exe, profile: PROFILES.includes(x.profile as FanProfile) ? (x.profile as FanProfile) : 'performance', enabled: x.enabled !== false };
 }

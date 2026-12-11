@@ -141,6 +141,8 @@ if (opts.ParentPid is { } ppid)
 var interval = Math.Clamp(opts.IntervalMs, 250, 10_000);
 var refreshDisks = true; // pierwszy raport o dyskach od razu po starcie
 FanController? fans = null;
+ProcessSampler? procs = null;
+IReadOnlyList<string>? pendingWatch = null; // „watch” mogło przyjść, zanim powstał ProcessSampler
 var connected = true;
 
 // Polecenia z Electrona.
@@ -164,6 +166,13 @@ _ = Task.Run(async () =>
             case "shutdown": cts.Cancel(); break;
             case "setInterval" when cmd.Ms is { } ms: interval = Math.Clamp(ms, 250, 10_000); break;
             case "refreshDisks": refreshDisks = true; break;
+            case "watch" when cmd.Names != null:
+                procs?.SetWatch(cmd.Names);
+                pendingWatch = cmd.Names;
+                break;
+            case "listProcesses":
+                await Send(new ProcessesMessage(procs?.AllNames() ?? []));
+                break;
             case "auditProbe":
                 _ = Task.Run(async () =>
                 {
@@ -236,7 +245,6 @@ _ = Task.Run(async () =>
 });
 
 HardwareService? hw = null;
-ProcessSampler? procs = null;
 try
 {
     var cpuName = SystemProbe.CpuName();
@@ -269,7 +277,7 @@ try
     }
     catch (Exception ex) { await Send(new LogMessage("warn", $"Sterowanie wentylatorami niedostępne: {ex.Message}")); }
 
-    try { procs = new ProcessSampler(); }
+    try { procs = new ProcessSampler(); if (pendingWatch != null) procs.SetWatch(pendingWatch); }
     catch (Exception ex) { await Send(new LogMessage("warn", $"Lista procesów niedostępna: {ex.Message}")); }
 
     long seq = 0;
@@ -280,7 +288,7 @@ try
         var (data, signals) = hw.Read();
         var elapsed = sw.Elapsed.TotalMilliseconds;
         var top = procs?.Sample();
-        await Send(new SnapshotMessage(++seq, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Math.Round(elapsed, 1), data, signals, top));
+        await Send(new SnapshotMessage(++seq, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Math.Round(elapsed, 1), data, signals, top, procs?.Running()));
         if (fans != null)
         {
             try { fans.Tick(data, connected); }
@@ -335,6 +343,7 @@ Task Send<T>(T message)
         CalibrationMessage m => JsonSerializer.Serialize(m, Json.Default.CalibrationMessage),
         FanEventMessage m => JsonSerializer.Serialize(m, Json.Default.FanEventMessage),
         AuditInfoMessage m => JsonSerializer.Serialize(m, Json.Default.AuditInfoMessage),
+        ProcessesMessage m => JsonSerializer.Serialize(m, Json.Default.ProcessesMessage),
         _ => throw new ArgumentException("Nieznany typ komunikatu"),
     };
     return transport.WriteLineAsync(json, cts.Token);

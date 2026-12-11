@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { NotifyEntry, NotifyKind, NotifySettings, Settings } from '../../shared/types';
+import type { NotifyEntry, NotifyKind, NotifySettings, Settings, TrayTemp } from '../../shared/types';
 
 /*
   Ustawienia: powiadomienia systemowe (per kategoria + „Nie przeszkadzaj w grach”) i dziennik zdarzeń.
@@ -28,8 +28,27 @@ export function SettingsView({ settings, onSettings }: { settings: Settings | nu
     setLog([]);
   };
 
+  const tray = settings?.trayTemp ?? 'off';
   return (
     <div className="flex flex-col gap-3">
+      <section className="panel">
+        <div className="label px-4 pt-3 pb-1">Ikona przy zegarze</div>
+        <div className="flex flex-wrap items-center gap-4 px-4 pb-3 text-[12px]">
+          <span className="flex-1 text-[var(--text-2)]">
+            Temperatura na ikonie SantanaPC w zasobniku. Kolor: biały = norma, bursztynowy = ciepło (od 70 °C), czerwony = gorąco (CPU od 85 °C, GPU od 80 °C).
+            <span className="block pt-0.5 text-[11px] text-[var(--text-3)]">Jeśli ikony nie widać, przeciągnij ją z ukrytych ikon (strzałka ^) na pasek zadań.</span>
+          </span>
+          <div className="seg">
+            {(['off', 'cpu', 'gpu'] as TrayTemp[]).map((v) => (
+              <button key={v} className={`seg-item ${tray === v ? 'seg-on' : ''}`} onClick={async () => onSettings(await window.santana.setTrayTemp(v))}>
+                {tray === v && <span className="seg-pill" />}
+                <span className="relative">{v === 'off' ? 'Wyłączona' : v.toUpperCase()}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
       <section className="panel">
         <div className="label px-4 pt-3 pb-1">Powiadomienia systemowe</div>
         <div className="px-4 pb-2 text-[12px] leading-relaxed text-[var(--text-3)]">

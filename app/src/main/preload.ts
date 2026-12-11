@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type { Disk, Mode, SnapshotMessage } from '../shared/protocol';
-import type { IncidentSummary, NotifyEntry, SantanaApi, SidecarStatus } from '../shared/types';
+import type { IncidentSummary, NotifyEntry, SantanaApi, Settings, SidecarStatus, StressState } from '../shared/types';
 import type { SmartDiskHistory } from '../shared/smart';
 import type { FanState } from '../shared/fans';
 
@@ -42,6 +42,15 @@ const api: SantanaApi = {
   fansCalibrate: (id) => ipcRenderer.send('fans:calibrate', id),
   fansCancelCalibration: () => ipcRenderer.send('fans:cancel-calibration'),
   fansIdentify: (id) => ipcRenderer.send('fans:identify', id),
+  fansSetAuto: (patch) => ipcRenderer.send('fans:set-auto', patch),
+  fansListProcesses: () => ipcRenderer.invoke('fans:processes'),
+  fansPickExe: () => ipcRenderer.invoke('fans:pick-exe'),
+  stressGet: () => ipcRenderer.invoke('stress:get'),
+  stressStart: (opts) => ipcRenderer.invoke('stress:start', opts),
+  stressStop: () => ipcRenderer.send('stress:stop'),
+  onStress: (cb) => on<StressState>('stress:state', cb),
+  setTrayTemp: (v) => ipcRenderer.invoke('settings:set-tray-temp', v),
+  onSettings: (cb) => on<Settings>('settings:changed', cb),
   diagScan: (days) => ipcRenderer.invoke('diag:scan', days),
   diagDumps: () => ipcRenderer.invoke('diag:dumps'),
   diagCdb: () => ipcRenderer.invoke('diag:cdb'),

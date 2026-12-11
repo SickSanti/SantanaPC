@@ -8,6 +8,7 @@ import {
   PROTOCOL_VERSION,
   type ActionResultMessage,
   type AuditInfoMessage,
+  type ProcessesMessage,
   type Calibration,
   type Disk,
   type FanEventMessage,
@@ -53,6 +54,7 @@ export interface SidecarEvents {
   calibration: [Calibration];
   fanEvent: [FanEventMessage];
   auditInfo: [AuditInfoMessage];
+  processes: [ProcessesMessage];
 }
 
 export class SidecarManager extends EventEmitter<SidecarEvents> {
@@ -227,6 +229,9 @@ export class SidecarManager extends EventEmitter<SidecarEvents> {
         break;
       case 'auditInfo':
         this.emit('auditInfo', msg);
+        break;
+      case 'processes':
+        this.emit('processes', msg);
         break;
       case 'log':
         console.log(`[sidecar:${msg.level}] ${msg.message}`);

@@ -1,4 +1,5 @@
 import type { Calibration, FanChannel } from './protocol';
+import type { DetectedConflict } from './conflicts';
 
 /*
   Sterowanie wentylatorami — czysta logika (bez I/O). Uniwersalnie: nic nie zakłada o konkretnej płycie.
@@ -6,7 +7,7 @@ import type { Calibration, FanChannel } from './protocol';
 */
 
 export type FanRole = 'cpu' | 'case' | 'gpu' | 'pump' | 'none';
-export type FanSource = 'cpu' | 'gpu' | 'max';
+export type FanSource = 'cpu' | 'gpu' | 'max' | 'custom';
 export type FanProfile = 'bios' | 'quiet' | 'balanced' | 'performance';
 export type CurveProfile = Exclude<FanProfile, 'bios'>;
 export interface CurvePoint {
@@ -23,11 +24,64 @@ export interface ChannelConfig {
   /** Krzywe zmienione przez użytkownika (brak = domyślna profilu). */
   curves?: Partial<Record<CurveProfile, CurvePoint[]>>;
   calibration?: Calibration;
+  /** Histereza, °C: wentylator zwalnia dopiero, gdy temperatura spadnie o tyle (od 1.1; domyślnie 2). */
+  hysteresis?: number;
+  /** Czas reakcji, s: wygładzanie skoków temperatury (od 1.1; domyślnie 3). */
+  response?: number;
+  /** Źródło „custom”: id czujników temperatury (od 1.1). */
+  sensors?: string[];
+  sensorMode?: 'max' | 'avg';
+}
+
+/** Reguła: uruchomienie programu przełącza profil wentylatorów. */
+export interface AppRule {
+  exe: string;
+  profile: FanProfile;
+  enabled: boolean;
 }
 
 export interface FanConfig {
   profile: FanProfile;
   channels: Record<string, ChannelConfig>;
+  /** Profile automatyczne (od 1.1). Kolejność = priorytet. */
+  rules?: AppRule[];
+  /** Dowolna aplikacja pełnoekranowa (gra, film) przełącza profil. */
+  fullscreen?: { enabled: boolean; profile: FanProfile };
+  /** Ile sekund po zamknięciu programu wrócić do profilu podstawowego. */
+  cooldownSec?: number;
+}
+
+export const DEFAULT_HYSTERESIS = 2;
+export const DEFAULT_RESPONSE = 3;
+export const DEFAULT_COOLDOWN = 20;
+
+export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/**
+ * Wygładzanie i histereza dla jednego kanału.
+ * - Czas reakcji τ: wzrost śledzimy szybciej (τ/2), spadek wolniej (2τ) — wentylator przyspiesza od razu, a zwalnia spokojnie.
+ *   Przy τ = 3 s odpowiada to wcześniejszym stałym wagom 0,5 / 0,15 na sekundę.
+ * - Histereza H: przy rosnącej temperaturze krzywa dostaje bieżącą wartość, przy malejącej — wartość wyższą o H
+ *   (wentylator zwalnia dopiero, gdy temperatura spadnie o H stopni). Krótkie skoki obciążenia nie „pompują” obrotów.
+ */
+export interface SmoothState {
+  smooth: number | null;
+  eff: number | null;
+}
+
+export function stepSmoothing(st: SmoothState, raw: number | null, dtSec: number, cfg: ChannelConfig): SmoothState {
+  if (raw === null) return { smooth: null, eff: null };
+  const tau = clamp(cfg.response ?? DEFAULT_RESPONSE, 1, 10);
+  const hyst = clamp(cfg.hysteresis ?? DEFAULT_HYSTERESIS, 0, 10);
+  const dt = clamp(dtSec, 0.1, 5);
+  let smooth: number;
+  if (st.smooth === null) smooth = raw;
+  else {
+    const t = raw > st.smooth ? tau / 2 : tau * 2;
+    smooth = st.smooth + (1 - Math.exp(-dt / t)) * (raw - st.smooth);
+  }
+  const eff = st.eff === null ? smooth : Math.max(smooth, Math.min(st.eff, smooth + hyst));
+  return { smooth, eff };
 }
 
 export const ROLE_LABEL: Record<FanRole, string> = {
@@ -48,7 +102,8 @@ export const PROFILE_LABEL: Record<FanProfile, string> = {
 export const SOURCE_LABEL: Record<FanSource, string> = {
   cpu: 'procesor',
   gpu: 'karta graficzna',
-  max: 'cieplejszy z nich',
+  max: 'cieplejszy z nich (CPU/GPU)',
+  custom: 'wybrane czujniki',
 };
 
 const P = (...xs: [number, number][]): CurvePoint[] => xs.map(([t, d]) => ({ t, d }));
@@ -150,4 +205,15 @@ export interface FanState {
   cpuTemp: number | null;
   gpuTemp: number | null;
   lastEvent: { kind: string; message: string; at: number } | null;
+  // ---------- od 1.1 ----------
+  /** Profil wybrany ręcznie (podstawowy). `profile` = profil faktycznie działający (może być automatyczny). */
+  baseProfile: FanProfile;
+  /** Profil automatyczny: co go włączyło i kiedy wróci podstawowy (null = program dalej działa). */
+  auto: { profile: FanProfile; trigger: string; revertAt: number | null } | null;
+  rules: AppRule[];
+  fullscreen: { enabled: boolean; profile: FanProfile };
+  cooldownSec: number;
+  conflicts: DetectedConflict[];
+  /** Czujniki temperatury do wyboru jako źródło (z ostatniej próbki). */
+  tempSensors: { id: string; name: string; hardware: string; value: number | null }[];
 }
