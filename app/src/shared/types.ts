@@ -1,12 +1,15 @@
-import type { HelloMessage, Mode, SnapshotMessage } from './protocol';
+import type { Disk, HelloMessage, Mode, SnapshotMessage } from './protocol';
+import type { HistoryPoint } from './metrics';
 
 export interface Settings {
   version: 1;
-  /** Tryb czujników: 'safe' = Anti-Cheat (bez sterownika jądra), 'full' = PawnIO. */
+  /** Tryb czujników: 'full' = PawnIO (domyślny), 'safe' = Anti-Cheat (awaryjny, bez sterownika jądra). */
   mode: Mode;
   /** Czy prosić o uprawnienia administratora (dyski, a w przyszłości Minidump i wentylatory). */
   elevate: boolean;
   intervalMs: number;
+  /** Widok zaawansowany: surowe wartości, wszystkie kolumny, atrybuty SMART. */
+  advanced: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -16,6 +19,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mode: 'full',
   elevate: true,
   intervalMs: 1000,
+  advanced: false,
 };
 
 export type SidecarPhase =
@@ -38,13 +42,75 @@ export interface SidecarStatus {
   lastError: string | null;
 }
 
+// ---------- czarna skrzynka ----------
+
+export interface RecorderColumn {
+  /** id czujnika (albo sig:… dla sygnałów) */
+  k: string;
+  /** nazwa czujnika */
+  n: string;
+  /** typ czujnika (Temperature, Voltage…) */
+  t: string;
+  /** nazwa urządzenia */
+  h: string;
+  /** typ urządzenia (Cpu, GpuNvidia, SuperIO…) */
+  ht: string;
+}
+
+/** Tabela kolumnowa: t[i] = czas próbki, series[c][i] = wartość kolumny c. */
+export interface RecorderData {
+  mode: string;
+  columns: RecorderColumn[];
+  t: number[];
+  series: (number | null)[][];
+}
+
+export interface CrashEvent {
+  id: number;
+  provider: string;
+  time: number;
+  title: string;
+  bugcheck: string | null;
+  data: Record<string, string>;
+}
+
+export interface IncidentSummary {
+  id: string;
+  kind: 'crash' | 'test';
+  /** czas awarii (najwcześniejsze zdarzenie) */
+  at: number;
+  lastSampleAt: number;
+  events: CrashEvent[];
+  seconds: number;
+}
+
+export interface Incident {
+  id: string;
+  kind: 'crash' | 'test';
+  at: number;
+  lastSampleAt: number;
+  events: CrashEvent[];
+  data: RecorderData;
+}
+
 export interface SantanaApi {
   getSettings(): Promise<Settings>;
   setMode(mode: Mode): void;
   setElevate(elevate: boolean): void;
+  setAdvanced(advanced: boolean): void;
   getStatus(): Promise<SidecarStatus>;
   onStatus(cb: (s: SidecarStatus) => void): () => void;
   onSnapshot(cb: (s: SnapshotMessage) => void): () => void;
+  getHistory(): Promise<HistoryPoint[]>;
+  getDisks(): Promise<Disk[] | null>;
+  onDisks(cb: (d: Disk[]) => void): () => void;
+  refreshDisks(): void;
+  recorderLive(): Promise<RecorderData | null>;
+  listIncidents(): Promise<IncidentSummary[]>;
+  getIncident(id: string): Promise<Incident | null>;
+  deleteIncident(id: string): Promise<void>;
+  saveTestIncident(): Promise<IncidentSummary | null>;
+  onIncident(cb: (i: IncidentSummary) => void): () => void;
   openExternal(target: 'pawnio'): void;
   restartSidecar(): void;
 }

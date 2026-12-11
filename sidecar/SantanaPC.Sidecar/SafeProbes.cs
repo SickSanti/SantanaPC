@@ -11,8 +11,13 @@ namespace SantanaPC.Sidecar;
 public sealed class SafeProbes : IDisposable
 {
     private nint _query;
-    private nint _utilTotal, _perfTotal, _freqTotal, _utilCores;
+    private nint _utilTotal, _perfTotal, _freqTotal, _limitTotal, _utilCores;
     private bool _primed;
+    private bool _collected;
+
+    // Ostatni odczyt (Collect raz na próbkę, potem Cpu() i Signals() czytają te same wartości).
+    private double? _util, _perf, _freq, _limit;
+    private List<(string, double)> _cores = new();
 
     public SafeProbes()
     {
@@ -20,32 +25,53 @@ public sealed class SafeProbes : IDisposable
         Pdh.PdhAddEnglishCounterW(_query, @"\Processor Information(_Total)\% Processor Utility", 0, out _utilTotal);
         Pdh.PdhAddEnglishCounterW(_query, @"\Processor Information(_Total)\% Processor Performance", 0, out _perfTotal);
         Pdh.PdhAddEnglishCounterW(_query, @"\Processor Information(_Total)\Processor Frequency", 0, out _freqTotal);
+        // „% Performance Limit”: o ile procent firmware/Windows ogranicza procesor (temperatura, limit mocy, zasilanie).
+        Pdh.PdhAddEnglishCounterW(_query, @"\Processor Information(_Total)\% Performance Limit", 0, out _limitTotal);
         Pdh.PdhAddEnglishCounterW(_query, @"\Processor Information(*)\% Processor Utility", 0, out _utilCores);
         // Liczniki „%” potrzebują dwóch próbek: pierwsza tutaj, druga przy pierwszym odczycie.
         _primed = Pdh.PdhCollectQueryData(_query) == 0;
     }
 
+    /// <summary>Jeden odczyt liczników na próbkę.</summary>
+    public void Collect()
+    {
+        _collected = false;
+        if (_query == 0 || Pdh.PdhCollectQueryData(_query) != 0 || !_primed) { _primed = true; return; }
+        _util = Read(_utilTotal);
+        _perf = Read(_perfTotal);
+        _freq = Read(_freqTotal);
+        _limit = Read(_limitTotal);
+        _cores = ReadArray(_utilCores);
+        _collected = true;
+    }
+
+    /// <summary>Sygnały dławienia CPU (w obu trybach — liczniki Windows nie wymagają sterownika).</summary>
+    public (double? Util, double? PerfPct, double? BaseMHz, double? EffectiveMHz, double? LimitPct) Signals() =>
+        _collected
+            ? (_util is { } u ? Math.Round(Math.Clamp(u, 0, 100), 1) : null,
+               _perf is { } p ? Math.Round(p, 1) : null,
+               _freq,
+               _perf is { } p2 && _freq is { } f ? Math.Round(f * p2 / 100.0) : null,
+               _limit is { } l ? Math.Round(l, 1) : null)
+            : (null, null, null, null, null);
+
     public HardwareDto Cpu(string cpuName)
     {
         var sensors = new List<SensorDto>();
-        if (_query != 0 && Pdh.PdhCollectQueryData(_query) == 0 && _primed)
+        if (_collected)
         {
-            var util = Read(_utilTotal);
-            var perf = Read(_perfTotal);
-            var freq = Read(_freqTotal);
-            if (util is { } u) sensors.Add(new("/safe/cpu/load/total", "CPU Total", "Load", Math.Clamp(u, 0, 100), null, null));
-            if (perf is { } p && freq is { } f)
+            if (_util is { } u) sensors.Add(new("/safe/cpu/load/total", "CPU Total", "Load", Math.Round(Math.Clamp(u, 0, 100), 3), null, null));
+            if (_perf is { } p && _freq is { } f)
                 sensors.Add(new("/safe/cpu/clock/effective", "Effective Clock", "Clock", Math.Round(f * p / 100.0), null, null));
 
-            foreach (var (name, value) in ReadArray(_utilCores))
+            foreach (var (name, value) in _cores)
             {
                 // Instancje mają postać "0,5" (grupa,numer). Pomijamy sumy "_Total" i "0,_Total".
                 if (name.Contains("_Total")) continue;
                 var idx = name.Split(',').Last();
-                sensors.Add(new($"/safe/cpu/load/{idx}", $"CPU Thread #{int.Parse(idx) + 1}", "Load", Math.Clamp(value, 0, 100), null, null));
+                sensors.Add(new($"/safe/cpu/load/{idx}", $"CPU Thread #{int.Parse(idx) + 1}", "Load", Math.Round(Math.Clamp(value, 0, 100), 3), null, null));
             }
         }
-        _primed = true;
         return new HardwareDto("/safe/cpu", cpuName, "Cpu", null, "windows", sensors);
     }
 

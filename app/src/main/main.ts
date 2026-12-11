@@ -1,6 +1,10 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, shell, Tray } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, Notification, shell, Tray } from 'electron';
 import path from 'node:path';
-import type { Mode } from '../shared/protocol';
+import { extractMetrics, HISTORY_MAX, toHistoryPoint, type HistoryPoint } from '../shared/metrics';
+import type { Disk, Mode } from '../shared/protocol';
+import type { IncidentSummary } from '../shared/types';
+import { IncidentStore } from './incidents';
+import { FlightRecorder } from './recorder';
 import { getSettings, loadSettings, updateSettings } from './settings';
 import { SidecarManager } from './sidecar';
 
@@ -22,6 +26,10 @@ const sidecar = new SidecarManager();
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
+let recorder: FlightRecorder | null = null;
+let incidents: IncidentStore | null = null;
+const history: HistoryPoint[] = [];
+let disks: Disk[] | null = null;
 
 const iconPath = () => path.join(app.getAppPath(), 'resources', 'icon.png');
 
@@ -52,6 +60,8 @@ function createWindow() {
     win?.hide();
   });
   win.on('closed', () => (win = null));
+  // Wylogowanie / wyłączenie Windows: before-quit się wtedy nie wywołuje — oznaczamy czysty koniec tutaj.
+  win.on('session-end', () => recorder?.markClean());
 
   const dev = process.env.VITE_DEV_SERVER_URL;
   if (dev) win.loadURL(dev);
@@ -95,13 +105,60 @@ function setMode(mode: Mode) {
 
 function start() {
   const s = loadSettings();
+
+  // Czarna skrzynka: najpierw odczyt poprzedniej sesji, potem nowy zapis.
+  const dataDir = app.getPath('userData');
+  recorder = new FlightRecorder(dataDir);
+  incidents = new IncidentStore(dataDir);
+  const prev = recorder.readPrevious();
+  recorder.start();
+
   createWindow();
   buildTray();
 
-  sidecar.on('status', (st) => win?.webContents.send('sidecar:status', st));
+  if (!prev.clean && prev.data) {
+    void incidents.checkPrevious(prev.data).then((inc) => {
+      if (!inc) return;
+      const summary = incidents!.list().find((x) => x.id === inc.id);
+      if (!summary) return;
+      announceIncident(summary);
+    });
+  }
+
+  sidecar.on('status', (st) => {
+    win?.webContents.send('sidecar:status', st);
+    if (st.hello) recorder?.setMode(st.hello.mode);
+  });
   sidecar.on('snapshot', (snap) => {
-    // Okno schowane = nie wysyłamy danych do interfejsu (oszczędność CPU). Etap 2: czarna skrzynka zapisuje dalej.
+    recorder?.push(snap);
+    history.push(toHistoryPoint(extractMetrics(snap)));
+    if (history.length > HISTORY_MAX) history.splice(0, history.length - HISTORY_MAX);
+    // Okno schowane = nie wysyłamy danych do interfejsu (oszczędność CPU). Czarna skrzynka zapisuje dalej.
     if (win && win.isVisible()) win.webContents.send('sidecar:snapshot', snap);
+  });
+  sidecar.on('disks', (d) => {
+    disks = d;
+    win?.webContents.send('sidecar:disks', d);
+  });
+
+  ipcMain.handle('history:get', () => history);
+  ipcMain.handle('disks:get', () => disks);
+  ipcMain.on('disks:refresh', () => sidecar.refreshDisks());
+  ipcMain.handle('recorder:live', () => recorder?.current() ?? null);
+  ipcMain.handle('incidents:list', () => incidents?.list() ?? []);
+  ipcMain.handle('incidents:get', (_e, id: unknown) => (typeof id === 'string' ? (incidents?.get(id) ?? null) : null));
+  ipcMain.handle('incidents:delete', (_e, id: unknown) => {
+    if (typeof id === 'string') incidents?.remove(id);
+  });
+  // Zapis testowy: bieżące 2 minuty jako incydent — do sprawdzenia, czy czarna skrzynka działa.
+  ipcMain.handle('incidents:test', () => {
+    const data = recorder?.current();
+    if (!data || !data.t.length || !incidents) return null;
+    const inc = incidents.save({ kind: 'test', lastSampleAt: data.t[data.t.length - 1], events: [], data });
+    return incidents.list().find((x) => x.id === inc.id) ?? null;
+  });
+  ipcMain.on('settings:set-advanced', (_e, v: unknown) => {
+    if (typeof v === 'boolean') updateSettings({ advanced: v });
   });
 
   ipcMain.handle('settings:get', () => getSettings());
@@ -125,10 +182,27 @@ function start() {
   void sidecar.start(s.mode, s.elevate, s.intervalMs);
 }
 
+/** Nowy incydent: powiadomienie Windows + baner w aplikacji. */
+function announceIncident(summary: IncidentSummary) {
+  const send = () => win?.webContents.send('incidents:new', summary);
+  if (win?.webContents.isLoading()) win.webContents.once('did-finish-load', send);
+  else send();
+  if (Notification.isSupported()) {
+    const n = new Notification({
+      title: 'SantanaPC: komputer uruchomił się ponownie po awarii',
+      body: 'Czarna skrzynka zapisała 2 minuty przed awarią. Kliknij, żeby zobaczyć.',
+      icon: iconPath(),
+    });
+    n.on('click', () => showWindow());
+    n.show();
+  }
+}
+
 // Zamykanie: najpierw grzecznie zatrzymujemy sidecar (w etapie 4 przywróci on sterowanie wentylatorami BIOS).
 app.on('before-quit', (e) => {
   if (quitting) return;
   quitting = true;
+  recorder?.markClean();
   e.preventDefault();
   void sidecar.stop().finally(() => app.quit());
 });

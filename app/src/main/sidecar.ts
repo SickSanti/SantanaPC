@@ -4,7 +4,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import net from 'node:net';
 import path from 'node:path';
-import { PROTOCOL_VERSION, type Mode, type SidecarMessage, type SnapshotMessage } from '../shared/protocol';
+import { PROTOCOL_VERSION, type Disk, type Mode, type SidecarMessage, type SnapshotMessage } from '../shared/protocol';
 import type { SidecarStatus } from '../shared/types';
 import { runElevated } from './elevate';
 
@@ -32,6 +32,7 @@ const CONNECT_TIMEOUT_MS = 30_000;
 export interface SidecarEvents {
   status: [SidecarStatus];
   snapshot: [SnapshotMessage];
+  disks: [Disk[]];
 }
 
 export class SidecarManager extends EventEmitter<SidecarEvents> {
@@ -183,6 +184,9 @@ export class SidecarManager extends EventEmitter<SidecarEvents> {
       case 'snapshot':
         this.emit('snapshot', msg);
         break;
+      case 'disks':
+        this.emit('disks', msg.disks);
+        break;
       case 'log':
         console.log(`[sidecar:${msg.level}] ${msg.message}`);
         if (msg.level === 'fatal' || msg.level === 'error') this.set({ lastError: msg.message.split('\n')[0] });
@@ -209,6 +213,10 @@ export class SidecarManager extends EventEmitter<SidecarEvents> {
     if (this.restartTimer) clearTimeout(this.restartTimer);
     if (this.healthyTimer) clearTimeout(this.healthyTimer);
     this.restartTimer = this.healthyTimer = null;
+  }
+
+  refreshDisks() {
+    this.socket?.write(JSON.stringify({ cmd: 'refreshDisks' }) + '\n');
   }
 
   setInterval(ms: number) {

@@ -16,6 +16,19 @@ using SantanaPC.Sidecar;
 // nie dziedziczy strumieni zwykłego procesu Electrona. Pipe ma ACL tylko dla bieżącego użytkownika
 // (i sesji interaktywnej), a pierwsza linia od klienta musi zawierać jednorazowy token.
 
+if (args.Contains("--diag-storage"))
+{
+    using var w = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
+    Diag.Storage(w);
+    return 0;
+}
+if (args.Contains("--diag-signals"))
+{
+    using var w = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
+    Diag.Signals(w);
+    return 0;
+}
+
 var opts = Options.Parse(args);
 using var cts = new CancellationTokenSource();
 
@@ -42,6 +55,7 @@ if (opts.ParentPid is { } ppid)
 }
 
 var interval = Math.Clamp(opts.IntervalMs, 250, 10_000);
+var refreshDisks = true; // pierwszy raport o dyskach od razu po starcie
 
 // Polecenia z Electrona.
 _ = Task.Run(async () =>
@@ -61,6 +75,7 @@ _ = Task.Run(async () =>
         {
             case "shutdown": cts.Cancel(); break;
             case "setInterval" when cmd.Ms is { } ms: interval = Math.Clamp(ms, 250, 10_000); break;
+            case "refreshDisks": refreshDisks = true; break;
         }
     }
 });
@@ -92,12 +107,22 @@ try
     await Send(new LogMessage("info", $"Czujniki gotowe po {openMs} ms."));
 
     long seq = 0;
+    var lastDisks = Stopwatch.StartNew();
     while (!cts.IsCancellationRequested)
     {
         sw.Restart();
-        var data = hw.Read();
+        var (data, signals) = hw.Read();
         var elapsed = sw.Elapsed.TotalMilliseconds;
-        await Send(new SnapshotMessage(++seq, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Math.Round(elapsed, 1), data));
+        await Send(new SnapshotMessage(++seq, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Math.Round(elapsed, 1), data, signals));
+
+        // Zdrowie dysków co 5 min (wartości SMART zmieniają się powoli) albo na żądanie.
+        if (refreshDisks || lastDisks.Elapsed > TimeSpan.FromMinutes(5))
+        {
+            refreshDisks = false;
+            lastDisks.Restart();
+            try { await Send(new DisksMessage(DiskReader.Read(hw.Computer))); }
+            catch (Exception ex) { await Send(new LogMessage("warn", $"Odczyt zdrowia dysków nieudany: {ex.Message}")); }
+        }
         if (opts.Once) break;
         var wait = interval - (int)elapsed;
         try { await Task.Delay(Math.Max(wait, 50), cts.Token); } catch (OperationCanceledException) { }
@@ -123,6 +148,7 @@ Task Send<T>(T message)
         HelloMessage m => JsonSerializer.Serialize(m, Json.Default.HelloMessage),
         SnapshotMessage m => JsonSerializer.Serialize(m, Json.Default.SnapshotMessage),
         LogMessage m => JsonSerializer.Serialize(m, Json.Default.LogMessage),
+        DisksMessage m => JsonSerializer.Serialize(m, Json.Default.DisksMessage),
         _ => throw new ArgumentException("Nieznany typ komunikatu"),
     };
     return transport.WriteLineAsync(json, cts.Token);

@@ -159,7 +159,7 @@ export function highlights(h: Hardware): Highlight[] {
       add('Temperatura', find(h, 'Temperature', /Composite/, /^Temperature$/));
       add('Zdrowie', find(h, 'Level', /^Life$/));
       add('Zajęte', find(h, 'Load', /Used Space/));
-      add('Aktywność', find(h, 'Load', /Total Activity/));
+      // „Total Activity” w LHM 0.9.6 pokazuje stale ~100% — błąd biblioteki, więc go nie eksponujemy.
       break;
     case 'network':
       add('Pobieranie', find(h, 'Throughput', /Download/));

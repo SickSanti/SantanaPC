@@ -56,5 +56,18 @@ Electron sprawdza `protocol`; niezgodność → błąd „Niezgodna wersja sidec
 {"type":"log","level":"info|warn|error|fatal","message":"Czujniki gotowe po 471 ms."}
 ```
 
+### `snapshot.signals` (od v2)
+```json
+{"cpuUtility":25.3,"cpuPerformancePct":129.8,"cpuBaseMHz":3500,"cpuEffectiveMHz":4543,"cpuPerformanceLimitPct":100,
+ "gpu":[{"name":"NVIDIA GeForce RTX 4070 SUPER","reasons":1}]}
+```
+- Liczniki Windows PDH w **obu** trybach: `% Processor Performance` (≥100 = turbo), `% Performance Limit` (100 = brak ograniczenia).
+- `gpu[].reasons`: maska NVML `nvmlClocksEventReasons` (0x1 bezczynność, 0x4 limit mocy, 0x8 HW slowdown, 0x20 SW thermal, 0x40 HW thermal, 0x80 power brake).
+
+### `disks` (od v2; po starcie, co 5 min i po `refreshDisks`)
+Surowe dane SMART/NVMe bez numeru seryjnego. Pola w `app/src/shared/protocol.ts` (`Disk`). Ocenę robi `shared/disks.ts`.
+Bez administratora lista jest pusta.
+
 ## Zmiany wersji
 - **1** (etap 1): hello, snapshot, log; auth, setInterval, shutdown.
+- **2** (etap 2): `snapshot.signals`, komunikat `disks`, komenda `refreshDisks`.

@@ -1,0 +1,123 @@
+import type { Disk } from '../../shared/protocol';
+import { formatHours, judgeDisk } from '../../shared/disks';
+import { HealthBadge } from './Dashboard';
+
+export function Disks({ disks, advanced, isAdmin }: { disks: Disk[] | null; advanced: boolean; isAdmin: boolean }) {
+  if (!isAdmin)
+    return (
+      <div className="panel px-5 py-6 text-[13px] text-[var(--text-2)]">
+        Zdrowie dysków (SMART) wymaga uprawnień administratora. Uruchom czujniki ponownie i zgódź się w oknie UAC.
+      </div>
+    );
+  if (!disks) return <div className="panel px-5 py-6 text-[13px] text-[var(--text-2)]">Odczytuję dane SMART…</div>;
+  if (!disks.length) return <div className="panel px-5 py-6 text-[13px] text-[var(--text-2)]">Nie znaleziono dysków.</div>;
+
+  return (
+    <div className="flex flex-col gap-3">
+      {disks.map((d) => (
+        <DiskCard key={d.id} d={d} advanced={advanced} />
+      ))}
+      <div className="flex items-center gap-3 text-[11px] text-[var(--text-3)]">
+        Dane SMART odświeżają się co 5 minut.
+        <button className="btn btn-ghost h-6 px-2 text-[11px]" onClick={() => window.santana.refreshDisks()}>
+          Odśwież teraz
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function DiskCard({ d, advanced }: { d: Disk; advanced: boolean }) {
+  const v = judgeDisk(d);
+  const border = v.health === 'bad' ? 'rgb(255 59 79 / 0.4)' : v.health === 'caution' ? 'rgb(245 182 74 / 0.35)' : undefined;
+
+  const facts: [string, string][] = [
+    ['Typ', d.kind === 'nvme' ? 'SSD NVMe' : d.kind === 'ata' ? (d.lifeRemainingPct !== null ? 'SSD SATA' : 'HDD (talerzowy)') : 'inny'],
+    ['Pojemność', d.capacityGB ? `${d.capacityGB.toFixed(0)} GB` : '—'],
+    ['Temperatura', d.temperature !== null ? `${d.temperature.toFixed(0)} °C` : '—'],
+    ['Czas pracy', formatHours(d.powerOnHours)],
+    ['Włączenia', d.powerCycles !== null ? d.powerCycles.toLocaleString('pl-PL') : '—'],
+  ];
+  if (d.lifeRemainingPct !== null) facts.splice(2, 0, ['Żywotność', `${d.lifeRemainingPct.toFixed(0)}%`]);
+  if (d.dataWrittenTB !== null) facts.push(['Zapisane dane', `${d.dataWrittenTB.toFixed(1)} TB`]);
+  if (d.unsafeShutdowns !== null) facts.push(['Nagłe wyłączenia', d.unsafeShutdowns.toLocaleString('pl-PL')]);
+  if (d.kind === 'ata') {
+    facts.push(['Przeniesione sektory', String(d.reallocated ?? '—')]);
+    facts.push(['Niestabilne sektory', String(d.pending ?? '—')]);
+    facts.push(['Błędy CRC (kabel)', String(d.crcErrors ?? '—')]);
+  }
+  if (d.kind === 'nvme') facts.push(['Błędy integralności', String(d.mediaErrors ?? '—')]);
+
+  return (
+    <section className="panel overflow-hidden" style={{ borderColor: border }}>
+      <div className="flex items-center gap-3 px-4 pt-3.5 pb-3">
+        <HealthBadge health={v.health} />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[14px] font-medium">{d.name}</div>
+          {d.firmware && <div className="num text-[11px] text-[var(--text-3)]">firmware {d.firmware}</div>}
+        </div>
+        {d.lifeRemainingPct !== null && <LifeBar pct={d.lifeRemainingPct} />}
+      </div>
+
+      {v.findings.length > 0 && (
+        <div className="flex flex-col gap-1.5 border-t border-[var(--line)] px-4 py-3">
+          {v.findings.map((f, i) => (
+            <div key={i} className="flex items-start gap-2.5 text-[12px] leading-relaxed">
+              <span className={`dot mt-[7px] ${f.level === 'info' ? '' : f.level}`} />
+              <span className={f.level === 'info' ? 'text-[var(--text-3)]' : 'text-[var(--text-2)]'}>{f.text}</span>
+            </div>
+          ))}
+          {v.health === 'bad' && (
+            <div className="mt-1 rounded-md border border-[rgb(255_59_79/0.3)] px-3 py-2 text-[12px] text-[var(--text)]">
+              Zalecenie: skopiuj ważne pliki z tego dysku na inny nośnik i nie trzymaj na nim jedynej kopii niczego.
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="grid gap-x-6 gap-y-1.5 border-t border-[var(--line)] px-4 py-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
+        {facts.map(([k, val]) => (
+          <div key={k} className="flex items-baseline justify-between gap-2 text-[12px]">
+            <span className="text-[var(--text-3)]">{k}</span>
+            <span className="num">{val}</span>
+          </div>
+        ))}
+      </div>
+
+      {advanced && d.attributes.length > 0 && (
+        <details className="border-t border-[var(--line)]">
+          <summary className="label cursor-default px-4 py-2">Atrybuty SMART ({d.attributes.length})</summary>
+          <div className="num grid grid-cols-[48px_1fr_120px_60px] gap-x-3 px-4 pb-3 text-[11px]">
+            <span className="text-[var(--text-3)]">ID</span>
+            <span className="text-[var(--text-3)]">Nazwa</span>
+            <span className="text-right text-[var(--text-3)]">Wartość (surowa)</span>
+            <span className="text-right text-[var(--text-3)]">Próg</span>
+            {d.attributes.map((a) => (
+              <div key={`${a.id}-${a.name}`} className="contents">
+                <span className="text-[var(--text-3)]">{a.id.toString(16).toUpperCase().padStart(2, '0')}</span>
+                <span className="truncate font-[var(--font-ui)] text-[var(--text-2)]">{a.name}</span>
+                <span className="text-right">{a.value.toLocaleString('pl-PL')}</span>
+                <span className="text-right text-[var(--text-3)]">{a.threshold || '—'}</span>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+    </section>
+  );
+}
+
+function LifeBar({ pct }: { pct: number }) {
+  const tone = pct <= 10 ? 'var(--crit)' : pct <= 30 ? 'var(--warn)' : 'var(--ok)';
+  return (
+    <div className="flex w-40 flex-none flex-col gap-1">
+      <div className="flex justify-between text-[11px]">
+        <span className="text-[var(--text-3)]">żywotność</span>
+        <span className="num">{pct.toFixed(0)}%</span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-[var(--line)]">
+        <div className="h-full rounded-full" style={{ width: `${pct}%`, background: tone }} />
+      </div>
+    </div>
+  );
+}

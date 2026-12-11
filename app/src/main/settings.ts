@@ -10,7 +10,9 @@ let current: Settings = { ...DEFAULT_SETTINGS };
 
 export function loadSettings(): Settings {
   try {
-    current = { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(file(), 'utf8')), version: 1 };
+    // Usuwamy BOM: plik zapisany ręcznie (np. Notatnik, PowerShell) potrafi go mieć, a JSON.parse wtedy rzuca błąd.
+    const text = fs.readFileSync(file(), 'utf8').replace(/^﻿/, '');
+    current = { ...DEFAULT_SETTINGS, ...JSON.parse(text), version: 1 };
   } catch {
     current = { ...DEFAULT_SETTINGS };
   }

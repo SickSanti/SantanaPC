@@ -36,9 +36,20 @@ Dwa tryby czujników:
 - Anti-Cheat jako administrator: dodatkowo 3 dyski z temperaturą i zdrowiem. Start 0,6 s, odczyt ~100–150 ms.
 - Pełny jako administrator: CPU (87 czujników, temperatury rdzeni), SuperIO NCT6796D-R (36), 2 moduły DIMM z temperaturą. Start 3,5 s, odczyt ~370 ms.
 
+## Etap 2 (pulpit, czarna skrzynka, dyski)
+- `shared/metrics.ts`: `extractMetrics(snapshot)` wybiera kluczowe wartości. Proces główny trzyma historię 10 min (`history:get`), żeby wykresy miały dane także po wyjęciu okna z zasobnika.
+- `shared/throttle.ts`: alerty (TjMax ≤ 2 °C, `% Performance Limit` < 95 pod obciążeniem, bity NVML, temperatury GPU, VRAM, RAM i dysków). W interfejsie alert pojawia się po 2 próbkach i zostaje jeszcze 30 s.
+- `main/recorder.ts` (czarna skrzynka): dwa pliki `ring-0/1.jsonl` po 60 s w `%APPDATA%\SantanaPC\recorder`, kolumnowo, `fdatasync` po każdej próbce, `state.json` z flagą `clean`.
+- `main/incidents.ts`: przy starcie po nieczystym końcu sprawdza, czy był restart (boot time > ostatnia próbka) i czy w dzienniku System są zdarzenia 41/1001/6008 (`wevtutil`, bez administratora). Jeśli tak, zapisuje incydent w `incidents/` (najwyżej 30), wyświetla powiadomienie Windows i baner.
+- `shared/disks.ts`: ocena Dobry/Uwaga/Zły (NVMe: critical warning, spare, media errors, life; ATA: pending, uncorrectable, reallocated, CRC).
+- Ustawienie `advanced` (przełącznik „Zaawansowane”): surowe wartości, atrybuty SMART, wszystkie kolumny czarnej skrzynki, przycisk „Zapisz test teraz”.
+- Dyski użytkownika (2026-12-11): **WD Blue HDD ma 303 reallocated i 258 pending, czyli jest w złym stanie** (użytkownik został ostrzeżony). NVMe: ADATA 89%, Goodram 86%.
+- Pułapki: `Total Activity` w LHM 0.9.6 stale pokazuje ~100% (ignorować). Nazwy modeli dysków mają zerowe bajty (`DiskReader.Clean`). Ustawienia mogą mieć BOM (usuwany przy odczycie).
+- Uwaga: `npm run dev` przebudowuje proces główny w locie. Przy zmianie protokołu najpierw `npm run sidecar`, inaczej pojawi się „Niezgodna wersja sidecara”.
+
 ## Etapy
-1. **Audyt + szkielet + strumień na żywo w obu trybach**: kod gotowy, czeka na test użytkownika.
-2. Dashboard (sparkline, ostrzeżenia o throttlingu) + czarna skrzynka (bufor 2 min) + zdrowie dysków.
+1. **Audyt + szkielet + strumień na żywo w obu trybach**: gotowe.
+2. **Dashboard (sparkline, ostrzeżenia o throttlingu) + czarna skrzynka (bufor 2 min) + zdrowie dysków**: kod gotowy, czeka na test użytkownika.
 3. Diagnostyka: analizator BSOD (nagłówki minidumpów i zdarzenia; poziom 2 przez cdb `!analyze -v`), Kernel-Power 41, WHEA, TDR, oś stabilności, zanonimizowany raport.
 4. Wentylatory: kalibracja, krzywe z histerezą, Mix, profile, fail-safe „Przywróć BIOS”.
 5. Pakowanie: instalator, autostart przez Harmonogram zadań z najwyższymi uprawnieniami (bez UAC przy każdym starcie).

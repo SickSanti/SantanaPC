@@ -1,6 +1,6 @@
 // Komunikaty sidecara (C#) — lustro sidecar/SantanaPC.Sidecar/Protocol.cs. Opis: /protocol.md.
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export type Mode = 'safe' | 'full';
 
@@ -56,12 +56,72 @@ export interface Hardware {
   sensors: Sensor[];
 }
 
+export interface GpuThrottle {
+  name: string;
+  /** Maska NVML nvmlClocksEventReasons — patrz GPU_REASON w shared/throttle.ts */
+  reasons: number;
+}
+
+/** Sygnały dławienia niezależne od trybu (liczniki Windows + NVML). */
+export interface Signals {
+  cpuUtility: number | null;
+  /** Taktowanie względem bazowego, % (≥100 = turbo). */
+  cpuPerformancePct: number | null;
+  cpuBaseMHz: number | null;
+  cpuEffectiveMHz: number | null;
+  /** 100 = brak ograniczenia; mniej = firmware/Windows ogranicza procesor. */
+  cpuPerformanceLimitPct: number | null;
+  gpu: GpuThrottle[];
+}
+
 export interface SnapshotMessage {
   type: 'snapshot';
   seq: number;
   t: number;
   elapsedMs: number;
   hardware: Hardware[];
+  signals: Signals;
+}
+
+export interface SmartAttr {
+  id: number;
+  name: string;
+  value: number;
+  threshold: number;
+}
+
+export interface Disk {
+  id: string;
+  name: string;
+  kind: 'nvme' | 'ata' | 'other';
+  firmware: string | null;
+  capacityGB: number | null;
+  temperature: number | null;
+  warningTemperature: number | null;
+  criticalTemperature: number | null;
+  lifeRemainingPct: number | null;
+  availableSparePct: number | null;
+  availableSpareThresholdPct: number | null;
+  criticalWarning: number | null;
+  mediaErrors: number | null;
+  errorLogEntries: number | null;
+  unsafeShutdowns: number | null;
+  powerOnHours: number | null;
+  powerCycles: number | null;
+  dataReadTB: number | null;
+  dataWrittenTB: number | null;
+  reallocated: number | null;
+  pending: number | null;
+  uncorrectable: number | null;
+  crcErrors: number | null;
+  reallocEvents: number | null;
+  smartAvailable: boolean;
+  attributes: SmartAttr[];
+}
+
+export interface DisksMessage {
+  type: 'disks';
+  disks: Disk[];
 }
 
 export interface LogMessage {
@@ -70,4 +130,4 @@ export interface LogMessage {
   message: string;
 }
 
-export type SidecarMessage = HelloMessage | SnapshotMessage | LogMessage;
+export type SidecarMessage = HelloMessage | SnapshotMessage | LogMessage | DisksMessage;

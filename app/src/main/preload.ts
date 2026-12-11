@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { Mode, SnapshotMessage } from '../shared/protocol';
-import type { SantanaApi, SidecarStatus } from '../shared/types';
+import type { Disk, Mode, SnapshotMessage } from '../shared/protocol';
+import type { IncidentSummary, SantanaApi, SidecarStatus } from '../shared/types';
 
 const on = <T>(channel: string, cb: (v: T) => void) => {
   const h = (_e: IpcRendererEvent, v: T) => cb(v);
@@ -14,9 +14,20 @@ const api: SantanaApi = {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setMode: (mode: Mode) => ipcRenderer.send('sidecar:set-mode', mode),
   setElevate: (elevate: boolean) => ipcRenderer.send('sidecar:set-elevate', elevate),
+  setAdvanced: (advanced: boolean) => ipcRenderer.send('settings:set-advanced', advanced),
   getStatus: () => ipcRenderer.invoke('sidecar:status'),
   onStatus: (cb) => on<SidecarStatus>('sidecar:status', cb),
   onSnapshot: (cb) => on<SnapshotMessage>('sidecar:snapshot', cb),
+  getHistory: () => ipcRenderer.invoke('history:get'),
+  getDisks: () => ipcRenderer.invoke('disks:get'),
+  onDisks: (cb) => on<Disk[]>('sidecar:disks', cb),
+  refreshDisks: () => ipcRenderer.send('disks:refresh'),
+  recorderLive: () => ipcRenderer.invoke('recorder:live'),
+  listIncidents: () => ipcRenderer.invoke('incidents:list'),
+  getIncident: (id) => ipcRenderer.invoke('incidents:get', id),
+  deleteIncident: (id) => ipcRenderer.invoke('incidents:delete', id),
+  saveTestIncident: () => ipcRenderer.invoke('incidents:test'),
+  onIncident: (cb) => on<IncidentSummary>('incidents:new', cb),
   openExternal: (target) => ipcRenderer.send('open-external', target),
   restartSidecar: () => ipcRenderer.send('sidecar:restart'),
 };

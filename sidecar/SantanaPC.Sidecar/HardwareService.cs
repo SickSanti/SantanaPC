@@ -19,8 +19,11 @@ public enum SidecarMode { Safe, Full }
 public sealed class HardwareService : IDisposable
 {
     private readonly Computer _computer;
-    private readonly SafeProbes? _safe;
+    private readonly SafeProbes _pdh;       // liczniki Windows — w obu trybach (sygnały dławienia CPU)
+    private readonly Nvml _nvml;            // powody dławienia GPU NVIDIA — w obu trybach
+    private readonly bool _safeCards;       // w trybie Anti-Cheat liczniki Windows zastępują karty CPU i RAM
     private readonly string _cpuName;
+    public Computer Computer => _computer;
     public SidecarMode Mode { get; }
     public IReadOnlyList<string> EnabledGroups { get; }
 
@@ -46,19 +49,27 @@ public sealed class HardwareService : IDisposable
         EnabledGroups = groups;
 
         _computer.Open();
-        if (!full) _safe = new SafeProbes();
+        _pdh = new SafeProbes();
+        _nvml = new Nvml();
+        _safeCards = !full;
+        if (_nvml.Available) groups.Add("nvml");
     }
 
-    public List<HardwareDto> Read()
+    public (List<HardwareDto> Hardware, SignalsDto Signals) Read()
     {
+        _pdh.Collect();
         var list = new List<HardwareDto>();
-        if (_safe != null)
+        if (_safeCards)
         {
-            list.Add(_safe.Cpu(_cpuName));
+            list.Add(_pdh.Cpu(_cpuName));
             list.Add(SafeProbes.Memory());
         }
         foreach (var hw in _computer.Hardware) Collect(hw, null, list);
-        return list;
+
+        var s = _pdh.Signals();
+        List<GpuThrottleDto> gpu;
+        try { gpu = _nvml.Read(); } catch { gpu = new(); }
+        return (list, new SignalsDto(s.Util, s.PerfPct, s.BaseMHz, s.EffectiveMHz, s.LimitPct, gpu));
     }
 
     // Windows pokazuje każdy filtr sterownika sieci jako osobny „adapter” (QoS, WFP…), do tego wirtualne
@@ -77,7 +88,7 @@ public sealed class HardwareService : IDisposable
             .Select(s => new SensorDto(s.Identifier.ToString(), s.Name, s.SensorType.ToString(), Num(s.Value), Num(s.Min), Num(s.Max)))
             .ToList();
         var id = hw.Identifier.ToString();
-        into.Add(new HardwareDto(id, hw.Name, hw.HardwareType.ToString(), parent, "lhm", sensors));
+        into.Add(new HardwareDto(id, DiskReader.Clean(hw.Name), hw.HardwareType.ToString(), parent, "lhm", sensors));
         foreach (var sub in hw.SubHardware) Collect(sub, id, into);
     }
 
@@ -86,6 +97,7 @@ public sealed class HardwareService : IDisposable
     public void Dispose()
     {
         try { _computer.Close(); } catch { }
-        _safe?.Dispose();
+        _pdh.Dispose();
+        _nvml.Dispose();
     }
 }
