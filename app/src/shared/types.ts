@@ -11,7 +11,9 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   version: 1,
-  mode: 'safe',
+  // Pełny domyślnie: PawnIO jest podpisany i anti-cheaty go przepuszczają (sprawdzone z Vanguard).
+  // Anti-Cheat zostaje jako awaryjny wyłącznik, gdyby jakaś gra zablokowała sterownik.
+  mode: 'full',
   elevate: true,
   intervalMs: 1000,
 };

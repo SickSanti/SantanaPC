@@ -79,8 +79,8 @@ function refreshTray() {
     Menu.buildFromTemplate([
       { label: 'Pokaż SantanaPC', click: () => showWindow() },
       { type: 'separator' },
-      { label: 'Tryb Anti-Cheat (bezpieczny)', type: 'radio', checked: s.mode === 'safe', click: () => setMode('safe') },
       { label: 'Tryb Pełny (PawnIO)', type: 'radio', checked: s.mode === 'full', click: () => setMode('full') },
+      { label: 'Tryb Anti-Cheat (awaryjny, bez sterownika)', type: 'radio', checked: s.mode === 'safe', click: () => setMode('safe') },
       { type: 'separator' },
       { label: 'Zamknij', click: () => app.quit() },
     ]),

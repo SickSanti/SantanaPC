@@ -5,8 +5,9 @@ Odpowiadaj po polsku. Użytkownik nie jest programistą: polecenia, które ma wp
 ## Co to jest
 Aplikacja na Windows 11 do monitoringu podzespołów, sterowania wentylatorami i diagnostyki stabilności (BSOD, Kernel-Power 41, WHEA, TDR).
 Dwa tryby czujników:
-- **Anti-Cheat (safe, domyślny)**: bez sterownika jądra. LHM: GPU (NVAPI/ADL), dyski, sieć, kontrolery, zasilacz. CPU i RAM z liczników Windows (PDH, `GlobalMemoryStatusEx`). Bez temperatur CPU, płyty i RAM.
-- **Pełny (full)**: dodatkowo LHM CPU, Motherboard (SuperIO) i Memory (SPD), przez sterownik **PawnIO**. Nigdy WinRing0.
+- **Pełny (full, domyślny od 2026-12-11)**: LHM CPU, Motherboard (SuperIO) i Memory (SPD) przez podpisany sterownik **PawnIO**. Nigdy WinRing0. Anti-cheaty blokują tylko znane dziurawe sterowniki (WinRing0). PawnIO działał razem z Vanguardem. Wtyczka Stream Dock użytkownika czyta temperatury w grach tak samo, przez sterownik jądra HWiNFO (`HWiNFO_x64_204.sys`).
+- **Anti-Cheat (safe, awaryjny)**: bez sterownika jądra. LHM: GPU (NVAPI/ADL), dyski, sieć, kontrolery, zasilacz. CPU i RAM z liczników Windows (PDH, `GlobalMemoryStatusEx`). Bez temperatur CPU, płyty i RAM.
+- Odrzucony pomysł: odczyt z pamięci współdzielonej HWiNFO. Aplikacja ma działać u znajomych bez HWiNFO, a PawnIO to załatwia. W etapie 5 instalator może sam doinstalować PawnIO.
 
 ## Architektura
 - `app/`: Electron 45 + React 19 + TS + Vite 8 + Tailwind 4 + motion. Interfejs działa **bez** administratora.

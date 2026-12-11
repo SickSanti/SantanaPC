@@ -57,7 +57,7 @@ export function Notices({ status }: { status: SidecarStatus }) {
       id: 'ac',
       level: 'info',
       title: `Wykryto aktywny anti-cheat: ${names}`,
-      body: 'Tryb Pełny korzysta z podpisanego sterownika PawnIO. Jeśli gra zgłosi konflikt albo nie chce się uruchomić, przełącz na tryb Anti-Cheat — monitoring GPU, dysków i obciążenia będzie działał dalej.',
+      body: 'To normalne — podpisany sterownik PawnIO działa razem z anti-cheatem. Tylko jeśli jakaś gra zgłosi konflikt albo nie chce się uruchomić, przełącz na tryb Anti-Cheat (bez temperatur CPU).',
       actions: [{ label: 'Przełącz na Anti-Cheat', onClick: () => window.santana.setMode('safe') }],
     });
   }

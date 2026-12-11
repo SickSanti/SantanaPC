@@ -3,8 +3,8 @@ import type { Mode } from '../../shared/protocol';
 import type { SidecarStatus } from '../../shared/types';
 
 const MODES: { id: Mode; label: string; hint: string }[] = [
-  { id: 'safe', label: 'Anti-Cheat', hint: 'Tryb bezpieczny: bez sterownika jądra. Zgodny z Vanguard, FACEIT i EAC.' },
-  { id: 'full', label: 'Pełny', hint: 'Sterownik PawnIO: temperatury CPU, płyta główna, RAM i (w etapie 4) wentylatory.' },
+  { id: 'full', label: 'Pełny', hint: 'Podpisany sterownik PawnIO: temperatury CPU, płyta główna, RAM i (w etapie 4) wentylatory. Anti-cheaty go przepuszczają.' },
+  { id: 'safe', label: 'Anti-Cheat', hint: 'Awaryjny: zero sterowników jądra. Użyj tylko, jeśli jakaś gra zablokuje tryb Pełny. Bez temperatur CPU.' },
 ];
 
 /** Pasek tytułu: logo, przełącznik trybu, status. Po prawej zostaje miejsce na przyciski okna Windows. */
