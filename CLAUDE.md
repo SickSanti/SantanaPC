@@ -87,6 +87,7 @@ Dwa tryby czujników:
   - Kalibracja złącza 7: 600–1890 obr./min, nie zatrzymuje się przy 0%.
   - Po kalibracji BIOS przejął wentylator z powrotem (40,8%, sprawdzone).
 - Narzędzia programisty: `--diag-fans` (tylko odczyt) i `--diag-fan-cal <fragment id>`.
+- **Etap 4 przetestowany przez użytkownika 2026-12-11 („spoko działa”).**
 
 ## Etapy
 1. **Audyt + szkielet + strumień na żywo w obu trybach**: gotowe.
