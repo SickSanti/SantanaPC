@@ -47,10 +47,32 @@ Dwa tryby czujników:
 - Pułapki: `Total Activity` w LHM 0.9.6 stale pokazuje ~100% (ignorować). Nazwy modeli dysków mają zerowe bajty (`DiskReader.Clean`). Ustawienia mogą mieć BOM (usuwany przy odczycie).
 - Uwaga: `npm run dev` przebudowuje proces główny w locie. Przy zmianie protokołu najpierw `npm run sidecar`, inaczej pojawi się „Niezgodna wersja sidecara”.
 
+## Etap 3 (diagnostyka)
+- `main/diagnostics.ts` działa bez administratora:
+  - `wevtutil` XPath za 180 dni: KP41, 6008, BugCheck 1001, WHEA, disk 7/11/51/153, storahci/stornvme 129, Ntfs 55, nvlddmkm/amdkmdag (Level ≤ 3), Display 4101, Kernel-General 12; Application: WER 1001 LiveKernelEvent/BlueScreen;
+  - jedno wywołanie PowerShell (CIM + rejestr): system, mikrokod, CrashControl, PagingFiles, lokalizacja WinDbg.
+- `shared/diagnose.ts` liczy wszystko na czysto, bez I/O:
+  - WHEA: parser CPER z RawData; rekordy STORPORT oznaczają błąd dysku (model jest w ASCII);
+  - KP41: `BugcheckCode` → BSOD, `PowerButtonTimestamp` (FILETIME) → zawieszenie wyłączone przyciskiem, `SleepInProgress`, w pozostałych przypadkach „power”;
+  - ostatni ślad pracy systemu = ostatnie zdarzenie przed startem (Kernel-General 12 `StartTime`);
+  - korelacja: 30 min przed awarią;
+  - wnioski z akcjami po polsku.
+- `shared/bugchecks.ts`: baza kodów BSOD po polsku. `shared/report.ts`: raport Markdown, zanonimizowany (`anonymize`).
+- `main/diag-ipc.ts`: IPC; wyniki cdb zapamiętywane w `analyses.json`. Symbole Microsoftu idą do `userData\symbols`. Gdy na dysku systemowym jest mniej niż 50 GB wolnego, trafiają na inny dysk z największą ilością miejsca: `X:\SantanaPC-cache\symbols` (u użytkownika D:).
+- cdb: WinDbg ze Sklepu (`Get-AppxPackage Microsoft.WinDbg` → `amd64\cdb.exe`) działa wywołany bezpośrednio. Analiza zrzutu 0x193 trwa ok. 15 s.
+- Zrzuty jądra „watchdog” Windows przenosi do `ProgramData\Microsoft\Windows\WER\ReportQueue\Kernel_*`, a nie zostawia w `LiveKernelReports`.
+- Narzędzia programisty w sidecarze: `--diag-storage`, `--diag-signals`, `--diag-dumps --analyze <kod> <cdb> <symbole>`.
+- Wyniki u użytkownika (2026-12-11):
+  - dysk WD Blue: 4798× disk 7, 9× WHEA STORPORT, 3× Ntfs 55;
+  - nvlddmkm 153: 41×; 0x193 live dump: 56×;
+  - KP41: zawieszenie 6.12 (przycisk), nagłe restarty 18.11 i 20.09;
+  - mikrokod 0x12F (aktualny);
+  - brak BSOD i minidumpów.
+
 ## Etapy
 1. **Audyt + szkielet + strumień na żywo w obu trybach**: gotowe.
 2. **Dashboard (sparkline, ostrzeżenia o throttlingu) + czarna skrzynka (bufor 2 min) + zdrowie dysków**: gotowe, przetestowane przez użytkownika 2026-12-11. Wysokie temperatury CPU pod obciążeniem to znany problem: słabe chłodzenie, użytkownik planuje kupić lepsze.
-3. Diagnostyka: analizator BSOD (nagłówki minidumpów i zdarzenia; poziom 2 przez cdb `!analyze -v`), Kernel-Power 41, WHEA, TDR, oś stabilności, zanonimizowany raport.
+3. **Diagnostyka: analizator BSOD (nagłówki minidumpów i zdarzenia; poziom 2 przez cdb `!analyze -v`), Kernel-Power 41, WHEA, TDR, oś stabilności, zanonimizowany raport**: kod gotowy, czeka na test użytkownika.
 4. Wentylatory: kalibracja, krzywe z histerezą, Mix, profile, fail-safe „Przywróć BIOS”.
 5. Pakowanie: instalator, autostart przez Harmonogram zadań z najwyższymi uprawnieniami (bez UAC przy każdym starcie).
 

@@ -68,6 +68,12 @@ Electron sprawdza `protocol`; niezgodność → błąd „Niezgodna wersja sidec
 Surowe dane SMART/NVMe bez numeru seryjnego. Pola w `app/src/shared/protocol.ts` (`Disk`). Ocenę robi `shared/disks.ts`.
 Bez administratora lista jest pusta.
 
+### Zrzuty pamięci (od v3, sidecar musi mieć administratora)
+- `{"cmd":"listDumps"}` → `{"type":"dumps","dumps":[…],"error":null}`. Źródła: `Minidump\*.dmp`, `MEMORY.DMP`, `LiveKernelReports\**`, `ProgramData\Microsoft\Windows\WER\Report{Queue,Archive}\Kernel_*\*.dmp`. Nagłówek PAGEDU64: kod 0x38, parametry 0x40–0x58, typ 0xF98, czas 0xFA8.
+- `{"cmd":"analyzeDump","path":…,"cdb":…,"symbols":…}` → `{"type":"dumpAnalysis","analysis":{…}}`. Sidecar uruchamia tylko cdb.exe z `WindowsApps\Microsoft.WinDbg_*` albo `Windows Kits` i tylko dla ścieżek z listy powyżej. Limit to 6 min.
+- `{"cmd":"enableSmallDumps"}` → `{"type":"actionResult",…}` (CrashDumpEnabled=3, gdy było 0).
+
 ## Zmiany wersji
 - **1** (etap 1): hello, snapshot, log; auth, setInterval, shutdown.
 - **2** (etap 2): `snapshot.signals`, komunikat `disks`, komenda `refreshDisks`.
+- **3** (etap 3): `listDumps`, `analyzeDump`, `enableSmallDumps`; `Disk.driveNumber`.
