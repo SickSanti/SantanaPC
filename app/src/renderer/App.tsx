@@ -14,8 +14,12 @@ import { Recorder } from './views/Recorder';
 import { Diagnostics } from './views/Diagnostics';
 import { Fans } from './views/Fans';
 import { judgeDisk } from '../shared/disks';
+import type { SmartDiskHistory } from '../shared/smart';
+import { Audit } from './views/Audit';
+import { Snapshots } from './views/Snapshots';
+import { SettingsView } from './views/SettingsView';
 
-type View = 'dashboard' | 'sensors' | 'disks' | 'recorder' | 'diag' | 'fans';
+type View = 'dashboard' | 'sensors' | 'disks' | 'recorder' | 'diag' | 'fans' | 'audit' | 'snapshots' | 'settings';
 
 const NAV: { id: View; label: string; hint?: string; disabled?: boolean }[] = [
   { id: 'dashboard', label: 'Pulpit' },
@@ -23,7 +27,10 @@ const NAV: { id: View; label: string; hint?: string; disabled?: boolean }[] = [
   { id: 'disks', label: 'Dyski' },
   { id: 'diag', label: 'Diagnostyka' },
   { id: 'recorder', label: 'Czarna skrzynka' },
+  { id: 'audit', label: 'Konfiguracja' },
+  { id: 'snapshots', label: 'Migawki' },
   { id: 'fans', label: 'Wentylatory' },
+  { id: 'settings', label: 'Ustawienia' },
 ];
 
 const TITLES: Record<View, [string, string]> = {
@@ -33,6 +40,9 @@ const TITLES: Record<View, [string, string]> = {
   recorder: ['Czarna skrzynka', 'Ostatnie 2 minuty przed awarią'],
   diag: ['Diagnostyka', 'Stabilność systemu'],
   fans: ['Wentylatory', 'Krzywe i profile'],
+  audit: ['Sprawdź konfigurację', 'Tylko odczyt'],
+  snapshots: ['Migawki', 'Przed / Po'],
+  settings: ['Ustawienia', 'Powiadomienia'],
 };
 
 export function App() {
@@ -42,6 +52,13 @@ export function App() {
   const [view, setView] = useState<View>('dashboard');
   const [raw, setRaw] = useState(false);
   const [focusIncident, setFocusIncident] = useState<string | null>(null);
+
+  const [smart, setSmart] = useState<SmartDiskHistory[]>([]);
+  useEffect(() => {
+    void window.santana.smartHistory().then(setSmart);
+    return window.santana.onSmartHistory(setSmart);
+  }, []);
+  const ackSmart = async (key: string) => setSmart(await window.santana.smartAck(key));
 
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [autoMsg, setAutoMsg] = useState<string | null>(null);
@@ -77,7 +94,8 @@ export function App() {
   const mode = status?.hello?.mode ?? 'full';
 
   const hardware = useMemo(() => (snap ? sortHardware(snap.hardware).filter((h) => h.sensors.length > 0) : []), [snap]);
-  const badDisks = (disks ?? []).filter((d) => judgeDisk(d).health === 'bad').length;
+  const grown = new Set(smart.filter((h) => h.increases.some((i) => !i.acked)).map((h) => h.key));
+  const badDisks = (disks ?? []).filter((d) => judgeDisk(d).health === 'bad' || (d.key && grown.has(d.key))).length;
   const activeAlerts = alerts.filter((a) => a.active).length;
 
   const openIncident = (id: string) => {
@@ -181,12 +199,18 @@ export function App() {
 
           {view === 'fans' ? (
             <Fans />
+          ) : view === 'audit' ? (
+            <Audit isAdmin={!!status?.hello?.isAdmin} />
+          ) : view === 'snapshots' ? (
+            <Snapshots />
+          ) : view === 'settings' ? (
+            <SettingsView settings={settings} onSettings={setSettings} />
           ) : view === 'diag' ? (
             <Diagnostics advanced={advanced} isAdmin={!!status?.hello?.isAdmin} onOpenIncident={openIncident} />
           ) : view === 'recorder' ? (
             <Recorder advanced={advanced} focusId={focusIncident} />
           ) : view === 'disks' ? (
-            <Disks disks={disks} advanced={advanced} isAdmin={!!status?.hello?.isAdmin} />
+            <Disks disks={disks} advanced={advanced} isAdmin={!!status?.hello?.isAdmin} smart={smart} onAck={ackSmart} />
           ) : !snap ? (
             <Waiting status={status} />
           ) : view === 'dashboard' ? (

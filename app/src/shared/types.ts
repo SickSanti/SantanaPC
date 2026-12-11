@@ -1,7 +1,33 @@
-import type { Disk, DumpAnalysis, HelloMessage, Mode, SnapshotMessage } from './protocol';
+import type { Disk, DumpAnalysis, HelloMessage, Mode, SnapshotMessage, TopProcesses } from './protocol';
 import type { CdbInfo, DiagReport, DumpsResult } from './diag';
 import type { CurvePoint, CurveProfile, FanProfile, FanRole, FanSource, FanState } from './fans';
 import type { HistoryPoint } from './metrics';
+import type { AuditReport } from './audit';
+import type { PcSnapshot, SnapshotSummary } from './snapshots';
+import type { SmartDiskHistory } from './smart';
+
+export type NotifyKind = 'whea' | 'tdr' | 'throttle' | 'smart';
+
+export interface NotifySettings {
+  whea: boolean;
+  tdr: boolean;
+  throttle: boolean;
+  smart: boolean;
+  /** Nie przeszkadzaj w aplikacjach pełnoekranowych: zdarzenie trafia tylko do dziennika w aplikacji. */
+  dnd: boolean;
+}
+
+export interface NotifyEntry {
+  id: string;
+  at: number;
+  kind: NotifyKind;
+  title: string;
+  body: string;
+  /** czy baner Windows został pokazany */
+  shown: boolean;
+  /** dlaczego nie: kategoria wyłączona albo gra pełnoekranowa */
+  reason?: 'off' | 'fullscreen';
+}
 
 export interface Settings {
   version: 1;
@@ -16,6 +42,8 @@ export interface Settings {
   autostart: boolean | null;
   /** Powitanie przy pierwszym uruchomieniu już pokazane. */
   welcomed: boolean;
+  /** Powiadomienia systemowe (od 1.1). */
+  notify: NotifySettings;
 }
 
 export interface AppInfo {
@@ -36,6 +64,7 @@ export const DEFAULT_SETTINGS: Settings = {
   advanced: false,
   autostart: null,
   welcomed: false,
+  notify: { whea: true, tdr: true, throttle: true, smart: true, dnd: true },
 };
 
 export type SidecarPhase =
@@ -79,6 +108,8 @@ export interface RecorderData {
   columns: RecorderColumn[];
   t: number[];
   series: (number | null)[][];
+  /** top procesy dla każdej próbki (od 1.1; brak w starszych zapisach) */
+  top?: (TopProcesses | null)[];
 }
 
 export interface CrashEvent {
@@ -149,4 +180,20 @@ export interface SantanaApi {
   setAutostart(enabled: boolean): Promise<{ ok: boolean; message: string }>;
   installPawnIo(): Promise<{ ok: boolean; message: string }>;
   setWelcomed(): void;
+  // ---------- etap 6 ----------
+  setNotify(patch: Partial<NotifySettings>): Promise<Settings>;
+  notifyList(): Promise<NotifyEntry[]>;
+  notifyClear(): Promise<void>;
+  onNotify(cb: (e: NotifyEntry) => void): () => void;
+  smartHistory(): Promise<SmartDiskHistory[]>;
+  smartAck(key: string): Promise<SmartDiskHistory[]>;
+  onSmartHistory(cb: (h: SmartDiskHistory[]) => void): () => void;
+  auditRun(): Promise<AuditReport>;
+  snapshotsList(): Promise<SnapshotSummary[]>;
+  snapshotGet(id: string): Promise<PcSnapshot | null>;
+  /** id = null → bieżący stan (bez zapisu) */
+  snapshotCurrent(): Promise<PcSnapshot>;
+  snapshotCreate(name: string): Promise<SnapshotSummary>;
+  snapshotRename(id: string, name: string): Promise<void>;
+  snapshotDelete(id: string): Promise<void>;
 }

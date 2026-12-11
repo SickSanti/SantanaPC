@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Incident, IncidentSummary, RecorderData } from '../../shared/types';
+import type { TopProc, TopProcesses } from '../../shared/protocol';
 import { gpuReasonList } from '../../shared/throttle';
 import { TimeChart } from '../components/charts';
 
@@ -154,7 +155,7 @@ function IncidentHeader({ inc, onDelete }: { inc: Incident; onDelete: () => void
               </span>
             </div>
           ))}
-          <div className="pt-1 text-[11px] text-[var(--text-3)]">Szczegółowa analiza kodu błędu i zrzutu pamięci będzie w zakładce Diagnostyka (etap 3).</div>
+          <div className="pt-1 text-[11px] text-[var(--text-3)]">Analiza kodu błędu i zrzutu pamięci: zakładka Diagnostyka.</div>
         </div>
       )}
     </section>
@@ -185,6 +186,10 @@ function Charts({ data, advanced }: { data: RecorderData; advanced: boolean }) {
     return [...set];
   }, [data, gpuIdx]);
 
+  const [hover, setHover] = useState<number | null>(null);
+  // Nowe dane (np. odświeżenie podglądu na żywo) — kursor poza zakresem znika.
+  const hoverIdx = hover !== null && hover < data.t.length ? hover : null;
+
   return (
     <>
       <div className="num text-[11px] text-[var(--text-3)]">
@@ -199,11 +204,83 @@ function Charts({ data, advanced }: { data: RecorderData; advanced: boolean }) {
       )}
       <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))' }}>
         {charts.map(({ def, values }) => (
-          <TimeChart key={def.label} t={data.t} values={values} label={def.label} format={def.format} minSpan={def.minSpan} floor={def.floor} />
+          <TimeChart
+            key={def.label}
+            t={data.t}
+            values={values}
+            label={def.label}
+            format={def.format}
+            minSpan={def.minSpan}
+            floor={def.floor}
+            hover={hoverIdx}
+            onHover={setHover}
+          />
         ))}
       </div>
+      <TopPanel data={data} index={hoverIdx} />
       {advanced && <AllColumns data={data} />}
     </>
+  );
+}
+
+/** Top procesy w punkcie czasu pod kursorem (bez kursora: ostatnia próbka). */
+function TopPanel({ data, index }: { data: RecorderData; index: number | null }) {
+  const top = data.top;
+  if (!top) {
+    return (
+      <div className="panel px-4 py-3 text-[12px] text-[var(--text-3)]">
+        Ten zapis nie zawiera listy procesów (powstał w starszej wersji SantanaPC).
+      </div>
+    );
+  }
+  // Szukamy najbliższej próbki z listą procesów (pierwsza próbka po starcie czujników jej nie ma).
+  const want = index ?? top.length - 1;
+  let i = want;
+  while (i > 0 && !top[i]) i--;
+  const p: TopProcesses | null = top[i] ?? null;
+  const end = data.t[data.t.length - 1];
+  const ago = Math.round((end - data.t[want]) / 1000);
+  return (
+    <section className="panel px-4 py-3">
+      <div className="flex items-baseline justify-between gap-3 pb-2">
+        <span className="label">Najbardziej obciążające procesy</span>
+        <span className="num text-[11px] text-[var(--text-3)]">
+          {new Date(data.t[want]).toLocaleTimeString('pl-PL')} · {ago === 0 ? 'koniec zapisu' : `${ago} s przed końcem`}
+          {index === null && ' · najedź na wykres, żeby wybrać chwilę'}
+        </span>
+      </div>
+      {!p ? (
+        <div className="text-[12px] text-[var(--text-3)]">Brak danych o procesach w tej chwili.</div>
+      ) : (
+        <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+          <TopList title="Procesor" items={p.cpu} format={(v) => `${v.toFixed(1)}%`} />
+          <TopList title="Karta graficzna" items={p.gpu} format={(v) => `${v.toFixed(0)}%`} empty="Liczniki GPU niedostępne." />
+          <TopList title="Pamięć RAM" items={p.ram} format={(v) => (v >= 1024 ? `${(v / 1024).toFixed(1)} GB` : `${v.toFixed(0)} MB`)} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function TopList({ title, items, format, empty }: { title: string; items: TopProc[] | null; format: (v: number) => string; empty?: string }) {
+  return (
+    <div className="min-w-0">
+      <div className="pb-1 text-[11px] text-[var(--text-3)]">{title}</div>
+      {!items ? (
+        <div className="text-[12px] text-[var(--text-3)]">{empty ?? '—'}</div>
+      ) : items.length === 0 ? (
+        <div className="text-[12px] text-[var(--text-3)]">bezczynność</div>
+      ) : (
+        items.map((x) => (
+          <div key={x.name} className="flex items-baseline justify-between gap-2 text-[12px]">
+            <span className="truncate text-[var(--text-2)]" title={x.name}>
+              {x.name}
+            </span>
+            <span className="num flex-none">{format(x.value)}</span>
+          </div>
+        ))
+      )}
+    </div>
   );
 }
 

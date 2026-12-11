@@ -1,6 +1,6 @@
 // Komunikaty sidecara (C#) — lustro sidecar/SantanaPC.Sidecar/Protocol.cs. Opis: /protocol.md.
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 export type Mode = 'safe' | 'full';
 
@@ -74,6 +74,20 @@ export interface Signals {
   gpu: GpuThrottle[];
 }
 
+export interface TopProc {
+  /** nazwa pliku procesu (zgrupowane: chrome.exe ×30 = jedna pozycja) */
+  name: string;
+  /** CPU/GPU: % całego układu; RAM: MB (prywatny zestaw roboczy) */
+  value: number;
+}
+
+/** Top 3 procesy próbki (od v5). gpu = null, gdy liczniki GPU są niedostępne (odświeżane co ~4 s). */
+export interface TopProcesses {
+  cpu: TopProc[];
+  ram: TopProc[];
+  gpu: TopProc[] | null;
+}
+
 export interface SnapshotMessage {
   type: 'snapshot';
   seq: number;
@@ -81,6 +95,8 @@ export interface SnapshotMessage {
   elapsedMs: number;
   hardware: Hardware[];
   signals: Signals;
+  /** null w pierwszej próbce i gdy lista procesów jest niedostępna */
+  top: TopProcesses | null;
 }
 
 export interface SmartAttr {
@@ -119,6 +135,8 @@ export interface Disk {
   attributes: SmartAttr[];
   /** Numer dysku Windows (\Device\Harddisk<N>) */
   driveNumber: number | null;
+  /** Stały odcisk dysku (skrót modelu i nr seryjnego) — tylko do historii SMART, nie trafia do raportów. Od v5. */
+  key: string | null;
 }
 
 export interface DumpFile {
@@ -229,7 +247,31 @@ export interface FanEventMessage {
   message: string;
 }
 
+export interface MonitorInfo {
+  name: string;
+  adapter: string;
+  width: number;
+  height: number;
+  hz: number;
+  /** najwyższe odświeżanie dostępne w bieżącej rozdzielczości */
+  maxHz: number;
+  primary: boolean;
+}
+
+export interface GpuBar {
+  name: string;
+  bar1MB: number | null;
+  vramMB: number | null;
+}
+
+export interface AuditInfoMessage {
+  type: 'auditInfo';
+  monitors: MonitorInfo[];
+  gpus: GpuBar[];
+}
+
 export type SidecarMessage =
+  | AuditInfoMessage
   | HelloMessage
   | SnapshotMessage
   | LogMessage

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Hardware, SnapshotMessage } from '../shared/protocol';
+import type { Hardware, SnapshotMessage, TopProcesses } from '../shared/protocol';
 import type { RecorderColumn, RecorderData } from '../shared/types';
 
 /*
@@ -9,7 +9,8 @@ import type { RecorderColumn, RecorderData } from '../shared/types';
   Zapis ciągły ostatnich ~2 minut kluczowych czujników NA DYSK — tak, żeby przetrwał twardy reset
   (Kernel-Power 41), BSOD albo zamrożenie. Dwa pliki naprzemienne po 60 s: w każdej chwili
   razem trzymają 60–120 s historii. Każdy plik zaczyna się nagłówkiem z listą kolumn,
-  kolejne linie to {"t":…,"v":[…]} — liczby bez nazw, więc zapis to ~1–2 KB/s.
+  kolejne linie to {"t":…,"v":[…],"p":{top procesy}} — liczby bez nazw, więc zapis to ~1–2 KB/s
+  (top procesy dodają ~150 B na próbkę).
 
   Po każdej linii fdatasync: dane trafiają na dysk, a nie tylko do pamięci podręcznej Windows,
   która przy twardym resecie przepada.
@@ -32,6 +33,8 @@ interface Header {
 interface Line {
   t: number;
   v: (number | null)[];
+  /** top 3 procesy CPU / RAM / GPU (od 1.1; starsze zapisy go nie mają) */
+  p?: TopProcesses | null;
 }
 
 function columnsFor(hw: Hardware[]): { cols: RecorderColumn[]; read: (hw: Hardware[]) => (number | null)[] } {
@@ -141,6 +144,7 @@ export class FlightRecorder {
       t: snap.t,
       v: [...this.reader(snap.hardware), s.cpuPerformancePct, s.cpuPerformanceLimitPct, s.cpuUtility, s.gpu[0]?.reasons ?? null],
     };
+    if (snap.top) line.p = snap.top;
     this.write(JSON.stringify(line));
     this.live[this.live.length - 1]?.lines.push(line);
   }
@@ -228,13 +232,15 @@ function merge(parts: { header: Header; lines: Line[] }[]): RecorderData | null 
       }
 
   const t: number[] = [];
+  const top: (TopProcesses | null)[] = [];
   const series: (number | null)[][] = columns.map(() => []);
   for (const { l, cols } of recent) {
     t.push(l.t);
+    top.push(l.p ?? null);
     const row = new Array<number | null>(columns.length).fill(null);
     cols.forEach((c, i) => (row[pos.get(c.k)!] = l.v[i] ?? null));
     row.forEach((v, i) => series[i].push(v));
   }
   const mode = parts[parts.length - 1].header.mode;
-  return { mode, columns, t, series };
+  return { mode, columns, t, series, top: top.some(Boolean) ? top : undefined };
 }

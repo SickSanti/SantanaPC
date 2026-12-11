@@ -1,4 +1,4 @@
-# Protokół sidecar ↔ Electron (wersja 1)
+# Protokół sidecar ↔ Electron (wersja 5)
 
 Transport: **Named Pipe** `\\.\pipe\santanapc-<uuid>` (nazwa losowa przy każdym uruchomieniu).
 Kodowanie: UTF-8, **JSON Lines** (jeden obiekt JSON na linię, zakończony `\n`). Nazwy pól camelCase.
@@ -89,8 +89,25 @@ Bez administratora lista jest pusta.
   - wyjście z sidecara → SetDefault;
   - znacznik `%ProgramData%\SantanaPC\fans-active` istnieje, dopóki jakiś kanał jest przejęty.
 
+### Top procesy (od v5)
+`snapshot.top` = `{"cpu":[{"name":"game.exe","value":23.4}],"ram":[{"name":"brave.exe","value":1630}],"gpu":[…]|null}` albo `null` (pierwsza próbka).
+- Procesy zgrupowane po nazwie pliku, po 3 na kategorię. CPU/GPU w % całego układu, RAM w MB (prywatny zestaw roboczy).
+- CPU i RAM: `NtQuerySystemInformation(SystemProcessInformation)` raz na próbkę (~2 ms, bez uchwytów, działa bez administratora).
+- GPU: PDH `\GPU Engine(*)\Utilization Percentage`, co 4. próbkę; na proces najbardziej zajęty silnik (jak Menedżer zadań).
+- Narzut zmierzony 2026-12-11: ~0,06% CPU. Test: `SantanaPC.Sidecar.exe --diag-procs`.
+
+### Odcisk dysku (od v5)
+`Disk.key`: 16 znaków hex = SHA-256(model | numer seryjny) albo (model | pojemność), gdy brak numeru. Numer seryjny nie opuszcza sidecara.
+Klucz służy tylko do historii SMART (`smart-history.json`) i migawek; nie trafia do raportów.
+
+### Audyt konfiguracji (od v5)
+`{"cmd":"auditProbe"}` → `{"type":"auditInfo","monitors":[{"name","adapter","width","height","hz","maxHz","primary"}],"gpus":[{"name","bar1MB","vramMB"}]}`.
+Monitory: `EnumDisplaySettings` (bieżący tryb + najwyższe odświeżanie w tej rozdzielczości), nazwa z EDID (`DisplayConfigGetDeviceInfo`).
+ReBAR: NVML `nvmlDeviceGetBAR1MemoryInfo` (256 MB = wyłączony). Bez administratora.
+
 ## Zmiany wersji
 - **1** (etap 1): hello, snapshot, log; auth, setInterval, shutdown.
 - **2** (etap 2): `snapshot.signals`, komunikat `disks`, komenda `refreshDisks`.
 - **3** (etap 3): `listDumps`, `analyzeDump`, `enableSmallDumps`; `Disk.driveNumber`.
 - **4** (etap 4): wentylatory: `fans`, `calibration`, `fanEvent`, komendy `fan*`.
+- **5** (etap 6): `snapshot.top`, `Disk.key`, komenda `auditProbe` → `auditInfo`.

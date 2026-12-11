@@ -11,6 +11,11 @@ import { registerSetup } from './setup-ipc';
 import { FlightRecorder } from './recorder';
 import { getSettings, loadSettings, updateSettings } from './settings';
 import { SidecarManager } from './sidecar';
+import { Notifier } from './notify';
+import { SmartHistory } from './smart-history';
+import { SnapshotStore } from './snapshots';
+import { runAudit } from './audit';
+import { describeIncrease } from '../shared/smart';
 
 /*
   SantanaPC — proces główny.
@@ -35,6 +40,7 @@ let incidents: IncidentStore | null = null;
 const history: HistoryPoint[] = [];
 let disks: Disk[] | null = null;
 let fans: FanManager | null = null;
+let notifier: Notifier | null = null;
 let startHidden = process.argv.includes('--autostart');
 
 const iconPath = () => path.join(app.getAppPath(), 'resources', 'icon.png');
@@ -151,6 +157,11 @@ function start() {
   createWindow();
   buildTray();
 
+  notifier = new Notifier(dataDir, iconPath, () => showWindow(), (e) => win?.webContents.send('notify:new', e));
+  notifier.start();
+  const smart = new SmartHistory(dataDir);
+  const snapshots = new SnapshotStore(dataDir);
+
   if (!prev.clean && prev.data) {
     void incidents.checkPrevious(prev.data).then((inc) => {
       if (!inc) return;
@@ -167,7 +178,9 @@ function start() {
   sidecar.on('snapshot', (snap) => {
     recorder?.push(snap);
     fans?.onSnapshot(snap);
-    history.push(toHistoryPoint(extractMetrics(snap)));
+    const m = extractMetrics(snap);
+    history.push(toHistoryPoint(m));
+    notifier?.onMetrics(m);
     if (history.length > HISTORY_MAX) history.splice(0, history.length - HISTORY_MAX);
     // Okno schowane = nie wysyłamy danych do interfejsu (oszczędność CPU). Czarna skrzynka zapisuje dalej.
     if (win && win.isVisible()) win.webContents.send('sidecar:snapshot', snap);
@@ -175,9 +188,57 @@ function start() {
   sidecar.on('disks', (d) => {
     disks = d;
     win?.webContents.send('sidecar:disks', d);
+    // Przyrost liczników uszkodzeń SMART względem poprzedniego odczytu (także z poprzedniego uruchomienia).
+    const grown = smart.update(d);
+    const byDisk = new Map<string, string[]>();
+    for (const g of grown) byDisk.set(g.disk, [...(byDisk.get(g.disk) ?? []), describeIncrease(g.inc)]);
+    for (const [disk, lines] of byDisk) notifier?.post('smart', `dysk ${disk} się pogarsza`, `${lines.join('; ')}. Zrób kopię ważnych danych.`);
+    win?.webContents.send('smart:history', smart.list());
   });
 
-  registerDiagnostics({ userData: dataDir, sidecar, incidents: () => incidents, disks: () => disks });
+  const diag = registerDiagnostics({ userData: dataDir, sidecar, incidents: () => incidents, disks: () => disks });
+
+  // ---------- etap 6: powiadomienia, historia SMART, audyt, migawki ----------
+  ipcMain.handle('settings:set-notify', (_e, patch: unknown) => {
+    const cur = getSettings().notify;
+    const next = { ...cur };
+    if (patch && typeof patch === 'object')
+      for (const k of Object.keys(cur) as (keyof typeof cur)[]) {
+        const v = (patch as Record<string, unknown>)[k];
+        if (typeof v === 'boolean') next[k] = v;
+      }
+    return updateSettings({ notify: next });
+  });
+  ipcMain.handle('notify:list', () => notifier?.list() ?? []);
+  ipcMain.handle('notify:clear', () => notifier?.clear());
+  ipcMain.handle('smart:history', () => smart.list());
+  ipcMain.handle('smart:ack', (_e, key: unknown) => {
+    if (typeof key === 'string') smart.ack(key);
+    return smart.list();
+  });
+  ipcMain.handle('audit:run', () => runAudit(sidecar));
+  const snapCtx = () => ({
+    appVersion: app.getVersion(),
+    mode: sidecar.getStatus().hello?.mode ?? null,
+    history,
+    disks,
+    scan: diag.scanQuiet,
+    audit: () => runAudit(sidecar),
+  });
+  ipcMain.handle('snapshots:list', () => snapshots.list());
+  ipcMain.handle('snapshots:get', (_e, id: unknown) => (typeof id === 'string' ? snapshots.get(id) : null));
+  ipcMain.handle('snapshots:current', () => snapshots.build('Teraz', snapCtx()));
+  ipcMain.handle('snapshots:create', async (_e, name: unknown) => {
+    const s = await snapshots.build(typeof name === 'string' ? name : '', snapCtx());
+    snapshots.save(s);
+    return { id: s.id, name: s.name, createdAt: s.createdAt };
+  });
+  ipcMain.handle('snapshots:rename', (_e, id: unknown, name: unknown) => {
+    if (typeof id === 'string' && typeof name === 'string') snapshots.rename(id, name);
+  });
+  ipcMain.handle('snapshots:delete', (_e, id: unknown) => {
+    if (typeof id === 'string') snapshots.remove(id);
+  });
   registerSetup({
     sidecar,
     restartSidecar: () => {
@@ -256,6 +317,7 @@ app.on('before-quit', (e) => {
   if (quitting) return;
   quitting = true;
   recorder?.markClean();
+  notifier?.stop();
   fans?.release();
   e.preventDefault();
   void sidecar.stop().finally(() => app.quit());

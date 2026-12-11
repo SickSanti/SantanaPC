@@ -106,6 +106,8 @@ export function TimeChart({
   minSpan = 1,
   floor,
   height = 120,
+  hover: hoverIn,
+  onHover,
 }: {
   t: number[];
   values: (number | null)[];
@@ -115,9 +117,14 @@ export function TimeChart({
   minSpan?: number;
   floor?: number;
   height?: number;
+  /** Kursor wspólny dla kilku wykresów (indeks próbki). Bez tych pól wykres ma własny kursor. */
+  hover?: number | null;
+  onHover?: (i: number | null) => void;
 }) {
   const ref = useRef<SVGSVGElement>(null);
-  const [hover, setHover] = useState<number | null>(null);
+  const [ownHover, setOwnHover] = useState<number | null>(null);
+  const hover = onHover ? (hoverIn ?? null) : ownHover;
+  const setHover = onHover ?? setOwnHover;
   const W = 600;
   const H = height;
   const L = 44; // miejsce na etykiety osi Y

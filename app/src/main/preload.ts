@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type { Disk, Mode, SnapshotMessage } from '../shared/protocol';
-import type { IncidentSummary, SantanaApi, SidecarStatus } from '../shared/types';
+import type { IncidentSummary, NotifyEntry, SantanaApi, SidecarStatus } from '../shared/types';
+import type { SmartDiskHistory } from '../shared/smart';
 import type { FanState } from '../shared/fans';
 
 const on = <T>(channel: string, cb: (v: T) => void) => {
@@ -49,6 +50,20 @@ const api: SantanaApi = {
   diagCopyReport: () => ipcRenderer.invoke('diag:copy-report'),
   openExternal: (target) => ipcRenderer.send('open-external', target),
   restartSidecar: () => ipcRenderer.send('sidecar:restart'),
+  setNotify: (patch) => ipcRenderer.invoke('settings:set-notify', patch),
+  notifyList: () => ipcRenderer.invoke('notify:list'),
+  notifyClear: () => ipcRenderer.invoke('notify:clear'),
+  onNotify: (cb) => on<NotifyEntry>('notify:new', cb),
+  smartHistory: () => ipcRenderer.invoke('smart:history'),
+  smartAck: (key) => ipcRenderer.invoke('smart:ack', key),
+  onSmartHistory: (cb) => on<SmartDiskHistory[]>('smart:history', cb),
+  auditRun: () => ipcRenderer.invoke('audit:run'),
+  snapshotsList: () => ipcRenderer.invoke('snapshots:list'),
+  snapshotGet: (id) => ipcRenderer.invoke('snapshots:get', id),
+  snapshotCurrent: () => ipcRenderer.invoke('snapshots:current'),
+  snapshotCreate: (name) => ipcRenderer.invoke('snapshots:create', name),
+  snapshotRename: (id, name) => ipcRenderer.invoke('snapshots:rename', id, name),
+  snapshotDelete: (id) => ipcRenderer.invoke('snapshots:delete', id),
 };
 
 contextBridge.exposeInMainWorld('santana', api);

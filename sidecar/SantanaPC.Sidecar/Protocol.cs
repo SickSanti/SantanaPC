@@ -8,7 +8,7 @@ namespace SantanaPC.Sidecar;
 
 public static class ProtocolInfo
 {
-    public const int Version = 4;
+    public const int Version = 5;
 }
 
 // ---------- sidecar → Electron ----------
@@ -51,10 +51,16 @@ public sealed record SignalsDto(
     double? CpuPerformanceLimitPct,
     IReadOnlyList<GpuThrottleDto> Gpu);
 
-public sealed record SnapshotMessage(long Seq, long T, double ElapsedMs, IReadOnlyList<HardwareDto> Hardware, SignalsDto Signals)
+public sealed record SnapshotMessage(long Seq, long T, double ElapsedMs, IReadOnlyList<HardwareDto> Hardware, SignalsDto Signals, TopProcessesDto? Top)
 {
     public string Type => "snapshot";
 }
+
+/// <summary>Proces (zgrupowany po nazwie pliku) i jego udział: CPU/GPU w %, RAM w MB (prywatny zestaw roboczy).</summary>
+public sealed record TopProcDto(string Name, double Value);
+
+/// <summary>Top 3 procesy próbki. Gpu = null, gdy liczniki GPU są niedostępne.</summary>
+public sealed record TopProcessesDto(IReadOnlyList<TopProcDto> Cpu, IReadOnlyList<TopProcDto> Ram, IReadOnlyList<TopProcDto>? Gpu);
 
 /// <summary>Zdrowie dysku: surowe wartości SMART / NVMe. Ocenę („dobry / uwaga / zły”) robi interfejs.</summary>
 public sealed record DiskDto(
@@ -84,7 +90,8 @@ public sealed record DiskDto(
     double? ReallocEvents,     // ATA C4
     bool SmartAvailable,
     IReadOnlyList<SmartAttrDto> Attributes,
-    int? DriveNumber = null);   // numer dysku Windows (\Device\Harddisk<N>) — do łączenia ze zdarzeniami „disk”
+    int? DriveNumber = null,    // numer dysku Windows (\Device\Harddisk<N>) — do łączenia ze zdarzeniami „disk”
+    string? Key = null);        // stały odcisk dysku (skrót modelu i numeru seryjnego) — do historii SMART; nie trafia do raportów
 
 public sealed record SmartAttrDto(int Id, string Name, double Value, int Threshold);
 
@@ -179,12 +186,23 @@ public sealed record FanEventMessage(string Kind, string Message)
     public string Type => "fanEvent";
 }
 
+/// <summary>Monitor: bieżący tryb i najwyższe odświeżanie dostępne w tej samej rozdzielczości.</summary>
+public sealed record MonitorDto(string Name, string Adapter, int Width, int Height, int Hz, int MaxHz, bool Primary);
+
+/// <summary>Okno BAR1 karty NVIDIA (256 MB = Resizable BAR wyłączony).</summary>
+public sealed record GpuBarDto(string Name, double? Bar1MB, double? VramMB);
+
+public sealed record AuditInfoMessage(IReadOnlyList<MonitorDto> Monitors, IReadOnlyList<GpuBarDto> Gpus)
+{
+    public string Type => "auditInfo";
+}
+
 // ---------- Electron → sidecar ----------
 
 public sealed record Command(string Cmd, string? Token, int? Ms, string? Path = null, string? Cdb = null, string? Symbols = null, string? Id = null, double? Duty = null, bool? Enabled = null, string? Sid = null);
 // instalacja: "setAutostart" (enabled, sid), "queryAutostart", "installPawnIo" → actionResult
 // cmd: "auth" (token), "setInterval" (ms), "refreshDisks", "listDumps", "analyzeDump" (path, cdb, symbols),
-//      "enableSmallDumps", "shutdown",
+//      "enableSmallDumps", "shutdown", "auditProbe" (→ auditInfo),
 //      wentylatory: "fanSet" (id, duty), "fanAuto" (id), "fanAutoAll", "fanKeepalive", "fanCalibrate" (id),
 //      "fanCancelCalibration", "fanIdentify" (id)
 
@@ -202,6 +220,7 @@ public sealed record Command(string Cmd, string? Token, int? Ms, string? Path = 
 [JsonSerializable(typeof(FansMessage))]
 [JsonSerializable(typeof(CalibrationMessage))]
 [JsonSerializable(typeof(FanEventMessage))]
+[JsonSerializable(typeof(AuditInfoMessage))]
 [JsonSerializable(typeof(Command))]
 public partial class Json : JsonSerializerContext
 {

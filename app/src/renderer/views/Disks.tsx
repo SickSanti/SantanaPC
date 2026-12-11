@@ -1,8 +1,21 @@
 import type { Disk } from '../../shared/protocol';
 import { formatHours, judgeDisk } from '../../shared/disks';
 import { HealthBadge } from './Dashboard';
+import { describeIncrease, type SmartDiskHistory } from '../../shared/smart';
 
-export function Disks({ disks, advanced, isAdmin }: { disks: Disk[] | null; advanced: boolean; isAdmin: boolean }) {
+export function Disks({
+  disks,
+  advanced,
+  isAdmin,
+  smart,
+  onAck,
+}: {
+  disks: Disk[] | null;
+  advanced: boolean;
+  isAdmin: boolean;
+  smart: SmartDiskHistory[];
+  onAck: (key: string) => void;
+}) {
   if (!isAdmin)
     return (
       <div className="panel px-5 py-6 text-[13px] text-[var(--text-2)]">
@@ -15,10 +28,10 @@ export function Disks({ disks, advanced, isAdmin }: { disks: Disk[] | null; adva
   return (
     <div className="flex flex-col gap-3">
       {disks.map((d) => (
-        <DiskCard key={d.id} d={d} advanced={advanced} />
+        <DiskCard key={d.id} d={d} advanced={advanced} history={smart.find((h) => h.key === d.key) ?? null} onAck={onAck} />
       ))}
       <div className="flex items-center gap-3 text-[11px] text-[var(--text-3)]">
-        Dane SMART odświeżają się co 5 minut.
+        Dane SMART odświeżają się co 5 minut. SantanaPC zapamiętuje liczniki uszkodzeń i ostrzega, gdy któryś wzrośnie.
         <button className="btn btn-ghost h-6 px-2 text-[11px]" onClick={() => window.santana.refreshDisks()}>
           Odśwież teraz
         </button>
@@ -27,9 +40,12 @@ export function Disks({ disks, advanced, isAdmin }: { disks: Disk[] | null; adva
   );
 }
 
-function DiskCard({ d, advanced }: { d: Disk; advanced: boolean }) {
+const fmtWhen = (ms: number) => new Date(ms).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' });
+
+function DiskCard({ d, advanced, history, onAck }: { d: Disk; advanced: boolean; history: SmartDiskHistory | null; onAck: (key: string) => void }) {
   const v = judgeDisk(d);
-  const border = v.health === 'bad' ? 'rgb(255 59 79 / 0.4)' : v.health === 'caution' ? 'rgb(245 182 74 / 0.35)' : undefined;
+  const fresh = history?.increases.filter((i) => !i.acked) ?? [];
+  const border = fresh.length || v.health === 'bad' ? 'rgb(255 59 79 / 0.4)' : v.health === 'caution' ? 'rgb(245 182 74 / 0.35)' : undefined;
 
   const facts: [string, string][] = [
     ['Typ', d.kind === 'nvme' ? 'SSD NVMe' : d.kind === 'ata' ? (d.lifeRemainingPct !== null ? 'SSD SATA' : 'HDD (talerzowy)') : 'inny'],
@@ -59,6 +75,24 @@ function DiskCard({ d, advanced }: { d: Disk; advanced: boolean }) {
         {d.lifeRemainingPct !== null && <LifeBar pct={d.lifeRemainingPct} />}
       </div>
 
+      {fresh.length > 0 && (
+        <div className="flex items-start gap-3 border-t border-[rgb(255_59_79/0.3)] bg-[rgb(255_59_79/0.06)] px-4 py-3">
+          <span className="dot crit live mt-[6px]" />
+          <div className="flex-1 text-[12px] leading-relaxed">
+            <div className="font-medium text-[var(--text)]">Liczniki uszkodzeń wzrosły — dysk się pogarsza.</div>
+            {fresh.map((i, k) => (
+              <div key={k} className="text-[var(--text-2)]">
+                <span className="num text-[var(--crit)]">{describeIncrease(i)}</span> · między {fmtWhen(i.prevAt)} a {fmtWhen(i.at)}
+              </div>
+            ))}
+            <div className="pt-1 text-[var(--text-2)]">Skopiuj ważne pliki na inny nośnik. Każdy kolejny wzrost oznacza, że powierzchnia dysku dalej się psuje.</div>
+          </div>
+          <button className="btn h-7 flex-none text-[11px]" onClick={() => history && onAck(history.key)}>
+            Przyjmuję do wiadomości
+          </button>
+        </div>
+      )}
+
       {v.findings.length > 0 && (
         <div className="flex flex-col gap-1.5 border-t border-[var(--line)] px-4 py-3">
           {v.findings.map((f, i) => (
@@ -83,6 +117,32 @@ function DiskCard({ d, advanced }: { d: Disk; advanced: boolean }) {
           </div>
         ))}
       </div>
+
+      {history && (
+        <div className="border-t border-[var(--line)] px-4 py-2 text-[11px] text-[var(--text-3)]">
+          Śledzony od {fmtWhen(history.firstSeen)}
+          {history.increases.length > 0
+            ? ` · wzrosty: ${history.increases.length} (ostatni ${fmtWhen(history.increases[history.increases.length - 1].at)})`
+            : ' · bez wzrostu liczników uszkodzeń'}
+        </div>
+      )}
+
+      {advanced && history && history.increases.some((i) => i.acked) && (
+        <details className="border-t border-[var(--line)]">
+          <summary className="label cursor-default px-4 py-2">Historia wzrostów ({history.increases.length})</summary>
+          <div className="flex flex-col gap-0.5 px-4 pb-3 text-[11px]">
+            {history.increases
+              .slice()
+              .reverse()
+              .map((i, k) => (
+                <div key={k} className="flex gap-3">
+                  <span className="num w-[110px] flex-none text-[var(--text-3)]">{fmtWhen(i.at)}</span>
+                  <span className="num text-[var(--text-2)]">{describeIncrease(i)}</span>
+                </div>
+              ))}
+          </div>
+        </details>
+      )}
 
       {advanced && d.attributes.length > 0 && (
         <details className="border-t border-[var(--line)]">

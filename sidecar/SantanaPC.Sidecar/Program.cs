@@ -83,6 +83,29 @@ if (Array.IndexOf(args, "--diag-fan-cal") is var fi and >= 0 && fi + 1 < args.Le
     stop.Cancel(); await loop;
     return 0;
 }
+if (args.Contains("--diag-procs"))
+{
+    // Test programisty: top procesy przez 10 s + narzut próbkowania, potem dane audytu (monitory, ReBAR).
+    using var w = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
+    using var ps = new ProcessSampler();
+    var cpu0 = Process.GetCurrentProcess().TotalProcessorTime;
+    var sw0 = Stopwatch.StartNew();
+    for (var i = 0; i < 10; i++)
+    {
+        var t0 = Stopwatch.GetTimestamp();
+        var top = ps.Sample();
+        var ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+        string F(IReadOnlyList<TopProcDto>? l) => l == null ? "—" : string.Join(", ", l.Select(x => $"{x.Name} {x.Value}"));
+        w.WriteLine($"[{ms:F1} ms] CPU: {F(top?.Cpu)} | RAM MB: {F(top?.Ram)} | GPU: {F(top?.Gpu)}");
+        await Task.Delay(1000);
+    }
+    var cpu1 = Process.GetCurrentProcess().TotalProcessorTime;
+    w.WriteLine($"Zużycie CPU przez próbkowanie: {(cpu1 - cpu0).TotalMilliseconds / sw0.Elapsed.TotalMilliseconds * 100 / Environment.ProcessorCount:F3}% całego procesora");
+    var a = AuditProbe.Run();
+    foreach (var m in a.Monitors) w.WriteLine($"Monitor: {m.Name} ({m.Adapter}) {m.Width}x{m.Height} {m.Hz} Hz, max {m.MaxHz} Hz, główny={m.Primary}");
+    foreach (var g in a.Gpus) w.WriteLine($"GPU: {g.Name} BAR1={g.Bar1MB} MB VRAM={g.VramMB} MB");
+    return 0;
+}
 if (args.Contains("--diag-signals"))
 {
     using var w = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
@@ -141,6 +164,13 @@ _ = Task.Run(async () =>
             case "shutdown": cts.Cancel(); break;
             case "setInterval" when cmd.Ms is { } ms: interval = Math.Clamp(ms, 250, 10_000); break;
             case "refreshDisks": refreshDisks = true; break;
+            case "auditProbe":
+                _ = Task.Run(async () =>
+                {
+                    try { await Send(AuditProbe.Run()); }
+                    catch (Exception ex) { await Send(new LogMessage("warn", $"Audyt konfiguracji: {ex.Message}")); await Send(new AuditInfoMessage([], [])); }
+                });
+                break;
             case "listDumps":
                 _ = Task.Run(async () =>
                 {
@@ -206,6 +236,7 @@ _ = Task.Run(async () =>
 });
 
 HardwareService? hw = null;
+ProcessSampler? procs = null;
 try
 {
     var cpuName = SystemProbe.CpuName();
@@ -238,6 +269,9 @@ try
     }
     catch (Exception ex) { await Send(new LogMessage("warn", $"Sterowanie wentylatorami niedostępne: {ex.Message}")); }
 
+    try { procs = new ProcessSampler(); }
+    catch (Exception ex) { await Send(new LogMessage("warn", $"Lista procesów niedostępna: {ex.Message}")); }
+
     long seq = 0;
     var lastDisks = Stopwatch.StartNew();
     while (!cts.IsCancellationRequested)
@@ -245,7 +279,8 @@ try
         sw.Restart();
         var (data, signals) = hw.Read();
         var elapsed = sw.Elapsed.TotalMilliseconds;
-        await Send(new SnapshotMessage(++seq, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Math.Round(elapsed, 1), data, signals));
+        var top = procs?.Sample();
+        await Send(new SnapshotMessage(++seq, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Math.Round(elapsed, 1), data, signals, top));
         if (fans != null)
         {
             try { fans.Tick(data, connected); }
@@ -280,6 +315,7 @@ finally
     // Fail-safe: każde wyjście z sidecara (także po zniknięciu Electrona) oddaje wentylatory BIOS-owi.
     try { fans?.Dispose(); } catch { }
     hw?.Dispose();
+    procs?.Dispose();
     transport.Dispose();
 }
 return 0;
@@ -298,6 +334,7 @@ Task Send<T>(T message)
         FansMessage m => JsonSerializer.Serialize(m, Json.Default.FansMessage),
         CalibrationMessage m => JsonSerializer.Serialize(m, Json.Default.CalibrationMessage),
         FanEventMessage m => JsonSerializer.Serialize(m, Json.Default.FanEventMessage),
+        AuditInfoMessage m => JsonSerializer.Serialize(m, Json.Default.AuditInfoMessage),
         _ => throw new ArgumentException("Nieznany typ komunikatu"),
     };
     return transport.WriteLineAsync(json, cts.Token);

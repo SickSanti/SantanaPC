@@ -22,6 +22,18 @@ public static class DiskReader
         return list;
     }
 
+    /// <summary>
+    /// Stały odcisk dysku do historii SMART: skrót SHA-256 z modelu i numeru seryjnego (16 znaków hex).
+    /// Numer seryjny nie opuszcza sidecara, a skrót nie trafia do raportów ani paczek diagnostycznych.
+    /// Bez numeru seryjnego: model + pojemność (wystarczy, dopóki w komputerze nie ma dwóch identycznych dysków).
+    /// </summary>
+    private static string Fingerprint(string model, string? serial, ulong size)
+    {
+        var src = $"{model}|{(string.IsNullOrWhiteSpace(serial) ? $"size:{size}" : Clean(serial))}";
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(src));
+        return Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
+    }
+
     /// <summary>Firmware dysków dopełnia nazwy zerowymi bajtami i spacjami.</summary>
     public static string Clean(string s) => s.Replace("\0", "").Trim();
 
@@ -89,6 +101,7 @@ public static class DiskReader
             ReallocEvents: kind == "ata" ? A("Reallocation Event Count") : null,
             SmartAvailable: attrs.Count > 0,
             Attributes: dedup,
-            DriveNumber: storage?.GetType().GetProperty("DriveNumber")?.GetValue(storage) is int dn ? dn : null);
+            DriveNumber: storage?.GetType().GetProperty("DriveNumber")?.GetValue(storage) is int dn ? dn : null,
+            Key: Fingerprint(Clean(P<string>("Model") ?? hw.Name), P<string>("SerialNumber") ?? P<string>("Serial"), size));
     }
 }

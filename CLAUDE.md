@@ -107,11 +107,46 @@ Dwa tryby czujników:
   - `schtasks /Run` uruchamia aplikację w tle z sidecarem.
 - **Etap 5 przetestowany przez użytkownika 2026-12-11 („Etap 5 ok”)**: po restarcie zadanie wystartowało 20 s po rozruchu (logowanie + 5 s), sidecar 4 s później, jedna instancja.
 
+## Etap 6 (diagnostyka „level wyżej”, protokół v5)
+- **Top procesy**: sidecar `ProcessSampler.cs` (NtQuerySystemInformation + PDH „GPU Engine” co 4 s), pole `snapshot.top`. Czarna skrzynka zapisuje je w linii jako `p` (~150 B/próbkę). `RecorderData.top` jest opcjonalne, bo starsze zapisy go nie mają. Panel „Najbardziej obciążające procesy” pod wykresami ma wspólny kursor (`TimeChart` `hover`/`onHover`).
+- **Historia SMART**:
+  - `shared/smart.ts` (logika) i `main/smart-history.ts` (`smart-history.json`);
+  - klucz to `Disk.key` (skrót modelu i numeru seryjnego z sidecara);
+  - wzrost `reallocated`/`pending`/`uncorrectable`/`mediaErrors` o ≥1 względem poprzedniego odczytu (także z poprzedniego uruchomienia) powoduje czerwony baner na karcie dysku z informacją „+N (a → b) między X a Y”, licznik w menu i powiadomienie;
+  - „Przyjmuję do wiadomości” ustawia `acked`.
+- **Migawki**:
+  - `main/snapshots.ts` (`snapshots/`, najwyżej 50) i `shared/snapshots.ts` (`diffSnapshots`);
+  - zawartość: system i sterowniki (`systemInfo`, pamięć podręczna 5 min), średnie z ostatniej minuty historii, dyski, `counts` z dziennika za 30 dni (`diag.scanQuiet`, nie nadpisuje raportu w Diagnostyce) i audyt;
+  - porównanie z inną migawką albo z „Teraz”.
+- **Audyt** („Konfiguracja”, tylko odczyt):
+  - `main/audit.ts`: jedno wywołanie PowerShell (CIM, rejestr, powercfg) oraz sidecar `auditProbe`;
+  - `shared/audit.ts`: werdykty ok/warn/info;
+  - RAM: XMP rozpoznawany po `ConfiguredClockSpeed` > `Speed` (JEDEC) albo po prędkości z numeru katalogowego;
+  - jedyna akcja to „Włącz małe zrzuty” po potwierdzeniu (istniejące `enableSmallDumps`).
+- **Powiadomienia** (`main/notify.ts`):
+  - WHEA i TDR (Display 4101, nvlddmkm 153, amdkmdag 4101): `wevtutil` co 60 s, tylko zdarzenia po starcie aplikacji;
+  - dławienie ≥ 15 s (przerwy do 3 s nie przerywają; ponownie po 60 s spokoju);
+  - wzrost SMART;
+  - ustawienia `settings.notify` (whea/tdr/throttle/smart/dnd);
+  - „Nie przeszkadzaj” korzysta z `SHQueryUserNotificationState` (koffi), stany 2/3/4 oznaczają pełny ekran;
+  - dziennik w `notifications.json` (200 wpisów) i w zakładce „Ustawienia”.
+- Wyniki u użytkownika (2026-12-11):
+  - plan zasilania „Driver Booster Power Plan”, minimalny stan procesora 100% (ostrzeżenie);
+  - Fast Startup zaznaczony, ale hibernacja wyłączona, więc nieaktywny;
+  - RAM 6000 MT/s (JEDEC 4800), XMP OK;
+  - ReBAR włączony (BAR1 16 GB);
+  - monitory: Odyssey G60SD 2560×1440 360 Hz i 24G2W1G4 1080p 144 Hz, oba na maksimum.
+- Narzędzie programisty: `--diag-procs` (top procesy, narzut, monitory, ReBAR).
+- **Publikacja wydań: na razie wyłączona** (decyzja użytkownika 2026-12-11). W etapie 8 `electron-updater` ma być w kodzie bez adresu publikacji, a „Sprawdź aktualizacje” ma pokazywać „nie skonfigurowano”.
+
 ## Etapy
 1. **Audyt + szkielet + strumień na żywo w obu trybach**: gotowe.
 2. **Dashboard (sparkline, ostrzeżenia o throttlingu) + czarna skrzynka (bufor 2 min) + zdrowie dysków**: gotowe, przetestowane przez użytkownika 2026-12-11. Wysokie temperatury CPU pod obciążeniem to znany problem: słabe chłodzenie, użytkownik planuje kupić lepsze.
 3. **Diagnostyka: analizator BSOD (nagłówki minidumpów i zdarzenia; poziom 2 przez cdb `!analyze -v`), Kernel-Power 41, WHEA, TDR, oś stabilności, zanonimizowany raport**: gotowe, przetestowane przez użytkownika 2026-12-11 („elegancko działa”).
 4. **Wentylatory: kalibracja, krzywe z histerezą, Mix, profile, fail-safe „Przywróć BIOS”**: gotowe, przetestowane przez użytkownika 2026-12-11.
 5. **Pakowanie: instalator, autostart przez Harmonogram zadań z najwyższymi uprawnieniami (bez UAC przy każdym starcie)**: gotowe, przetestowane przez użytkownika 2026-12-11.
+6. Diagnostyka „level wyżej”: top procesy w czarnej skrzynce, migawki „Przed / Po”, przyrost SMART, audyt konfiguracji, powiadomienia.
+7. Wygoda i chłodzenie: profile wentylatorów pod aplikacje (z czasem schłodzenia), temperatura w ikonie zasobnika, wykrywacz konfliktów PWM, histereza i czas reakcji, wiele czujników jako źródło, stres-test krzywych.
+8. Dystrybucja: paczka `.santanapc` (gzip JSON, zanonimizowana) z trybem podglądu tylko do odczytu, `electron-updater` (bez publikacji), wersja 1.1.0.
 
 Po każdym etapie podaj użytkownikowi konkretne kroki testu.

@@ -107,4 +107,15 @@ export function registerDiagnostics(opts: { userData: string; sidecar: SidecarMa
     clipboard.writeText(text);
     return text.length;
   });
+
+  /** Skan dziennika dla innych modułów (migawki). Nie nadpisuje raportu pokazanego w zakładce Diagnostyka. */
+  return {
+    scanQuiet: async (days: number): Promise<DiagReport> => {
+      const [events, system, cfg] = await Promise.all([collectEvents(days), systemInfo(), dumpConfig()]);
+      const cands = crashCandidates(events);
+      const crashes = [];
+      for (const c of cands) crashes.push({ candidate: c, lastAlive: await lastEventBefore(c.bootStart) });
+      return buildReport({ days, events, crashes, disks: opts.disks(), incidents: opts.incidents()?.list() ?? [], system, dumpConfig: cfg });
+    },
+  };
 }

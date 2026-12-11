@@ -126,13 +126,16 @@ interface PsResult {
   windbg: string | null;
 }
 
+// Pamięć podręczna na 5 min: po aktualizacji sterownika GPU migawka ma pokazać nową wersję bez restartu aplikacji.
 let psCache: PsResult | null = null;
+let psCacheAt = 0;
 
 async function psInfo(): Promise<PsResult | null> {
-  if (psCache) return psCache;
+  if (psCache && Date.now() - psCacheAt < 5 * 60_000) return psCache;
   const out = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', PS_SCRIPT], 4 << 20, 45_000);
   try {
     psCache = JSON.parse(out.trim());
+    psCacheAt = Date.now();
     return psCache;
   } catch {
     return null;
