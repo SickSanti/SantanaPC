@@ -181,7 +181,8 @@ public sealed record FanEventMessage(string Kind, string Message)
 
 // ---------- Electron → sidecar ----------
 
-public sealed record Command(string Cmd, string? Token, int? Ms, string? Path = null, string? Cdb = null, string? Symbols = null, string? Id = null, double? Duty = null);
+public sealed record Command(string Cmd, string? Token, int? Ms, string? Path = null, string? Cdb = null, string? Symbols = null, string? Id = null, double? Duty = null, bool? Enabled = null, string? Sid = null);
+// instalacja: "setAutostart" (enabled, sid), "queryAutostart", "installPawnIo" → actionResult
 // cmd: "auth" (token), "setInterval" (ms), "refreshDisks", "listDumps", "analyzeDump" (path, cdb, symbols),
 //      "enableSmallDumps", "shutdown",
 //      wentylatory: "fanSet" (id, duty), "fanAuto" (id), "fanAutoAll", "fanKeepalive", "fanCalibrate" (id),

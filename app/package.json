@@ -1,7 +1,7 @@
 {
   "name": "santanapc",
   "productName": "SantanaPC",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Monitoring, sterowanie wentylatorami i diagnostyka PC dla Windows 11.",
   "author": "SantanaPC",
   "private": true,
@@ -65,12 +65,17 @@
     },
     "nsis": {
       "oneClick": true,
-      "perMachine": false,
+      "perMachine": true,
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
       "shortcutName": "SantanaPC",
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "include": "build/installer.nsh",
+      "artifactName": "SantanaPC Setup ${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "SantanaPC ${version} portable.${ext}"
     }
   }
 }

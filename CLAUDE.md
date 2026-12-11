@@ -89,6 +89,23 @@ Dwa tryby czujników:
 - Narzędzia programisty: `--diag-fans` (tylko odczyt) i `--diag-fan-cal <fragment id>`.
 - **Etap 4 przetestowany przez użytkownika 2026-12-11 („spoko działa”).**
 
+## Etap 5 (pakowanie)
+- `npm run dist` tworzy w `release/` dwa pliki: `SantanaPC Setup <wersja>.exe` (NSIS, oneClick, **perMachine** w Program Files, UAC raz przy instalacji) oraz `SantanaPC <wersja> portable.exe`. Pamięć podręczna electron-builder i Electron jest na D: (zmienne użytkownika `ELECTRON_BUILDER_CACHE`, `ELECTRON_CACHE`).
+- Autostart:
+  - zadanie Harmonogramu „SantanaPC” z RunLevel HighestAvailable, wyzwalane przy logowaniu użytkownika (SID z `whoami`), opóźnienie 5 s, argument `--autostart` (start bez okna);
+  - tworzy je sidecar (`Setup.cs`), bo ma administratora. Ścieżkę programu wylicza sam i akceptuje tylko Program Files, bo folder, do którego może pisać każdy, oznaczałby podniesienie uprawnień;
+  - wersja zainstalowana włącza autostart domyślnie (`settings.autostart` null → true); przełącznik „Start z Windows” jest w pasku bocznym;
+  - wersja przenośna nie ma autostartu;
+  - odinstalowanie usuwa zadanie (`build/installer.nsh`).
+- PawnIO (licencja „Proprietary (Freeware)”) **nie jest dołączane**. Przycisk „Zainstaluj PawnIO” uruchamia przez sidecar `winget install --id namazso.PawnIO --exact --silent`, a potem restartuje czujniki.
+- Powitanie przy pierwszym uruchomieniu (`settings.welcomed`).
+- U użytkownika UAC ma `ConsentPromptBehaviorAdmin=0`: uprawnienia są podnoszone bez okna, więc u niego okna UAC nie widać.
+- Test 2026-12-11:
+  - instalacja `/S` → Program Files;
+  - pierwsze uruchomienie samo utworzyło zadanie;
+  - zamknięcie aplikacji zamyka też sidecar;
+  - `schtasks /Run` uruchamia aplikację w tle z sidecarem.
+
 ## Etapy
 1. **Audyt + szkielet + strumień na żywo w obu trybach**: gotowe.
 2. **Dashboard (sparkline, ostrzeżenia o throttlingu) + czarna skrzynka (bufor 2 min) + zdrowie dysków**: gotowe, przetestowane przez użytkownika 2026-12-11. Wysokie temperatury CPU pod obciążeniem to znany problem: słabe chłodzenie, użytkownik planuje kupić lepsze.

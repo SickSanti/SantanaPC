@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { SidecarStatus } from '../../shared/types';
 
@@ -11,6 +12,8 @@ interface Notice {
 
 /** Komunikaty „po ludzku”: brak uprawnień, brak PawnIO, wykryty anti-cheat, awaria sidecara. */
 export function Notices({ status }: { status: SidecarStatus }) {
+  const [pawnBusy, setPawnBusy] = useState(false);
+  const [pawn, setPawn] = useState<string | null>(null);
   const list: Notice[] = [];
   const hello = status.hello;
 
@@ -29,9 +32,23 @@ export function Notices({ status }: { status: SidecarStatus }) {
       id: 'pawnio',
       level: 'warn',
       title: 'Tryb Pełny potrzebuje sterownika PawnIO',
-      body: 'PawnIO to podpisany, bezpieczny sterownik (następca WinRing0, którego blokuje Windows Defender). Zainstaluj go ze strony pawnio.eu i uruchom czujniki ponownie — albo zostań w trybie Anti-Cheat.',
+      body:
+        pawn ??
+        'PawnIO to podpisany, bezpieczny sterownik (następca WinRing0, którego blokuje Windows Defender). Kliknij „Zainstaluj PawnIO” — pobierze się z oficjalnego katalogu Windows (winget) i czujniki uruchomią się ponownie. Albo zostań w trybie Anti-Cheat.',
       actions: [
-        { label: 'Pobierz PawnIO', onClick: () => window.santana.openExternal('pawnio'), primary: true },
+        {
+          label: pawnBusy ? 'Instaluję… (do 2 min)' : 'Zainstaluj PawnIO',
+          primary: true,
+          onClick: async () => {
+            if (pawnBusy) return;
+            setPawnBusy(true);
+            setPawn(null);
+            const r = await window.santana.installPawnIo();
+            setPawnBusy(false);
+            if (!r.ok) setPawn(`${r.message} Możesz też pobrać go ręcznie ze strony pawnio.eu.`);
+          },
+        },
+        { label: 'Strona PawnIO', onClick: () => window.santana.openExternal('pawnio') },
         { label: 'Sprawdź ponownie', onClick: () => window.santana.restartSidecar() },
         { label: 'Przejdź na Anti-Cheat', onClick: () => window.santana.setMode('safe') },
       ],

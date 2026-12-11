@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { Mode } from '../shared/protocol';
-import type { Settings, SidecarStatus } from '../shared/types';
+import type { AppInfo, Settings, SidecarStatus } from '../shared/types';
+import { Welcome } from './components/Welcome';
 import { sortHardware } from './lib/format';
 import { useLive } from './lib/live';
 import { HardwareCard } from './components/HardwareCard';
@@ -42,9 +43,27 @@ export function App() {
   const [raw, setRaw] = useState(false);
   const [focusIncident, setFocusIncident] = useState<string | null>(null);
 
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [autoMsg, setAutoMsg] = useState<string | null>(null);
   useEffect(() => {
     window.santana.getSettings().then(setSettings);
+    window.santana.appInfo().then(setInfo);
   }, []);
+  // Autostart włącza się sam przy pierwszym starcie wersji zainstalowanej — odświeżamy stan przełącznika.
+  useEffect(() => {
+    if (status?.phase === 'running') {
+      const t = setTimeout(() => window.santana.appInfo().then(setInfo), 4000);
+      return () => clearTimeout(t);
+    }
+  }, [status?.phase]);
+  const toggleAutostart = async () => {
+    if (!info) return;
+    const want = !info.autostart;
+    setAutoMsg('…');
+    const r = await window.santana.setAutostart(want);
+    setAutoMsg(r.ok ? null : r.message);
+    setInfo(await window.santana.appInfo());
+  };
 
   const setMode = (mode: Mode) => {
     setSettings((s) => (s ? { ...s, mode } : s));
@@ -71,6 +90,16 @@ export function App() {
     <div className="relative flex h-full flex-col">
       <div className="grid-bg pointer-events-none absolute inset-x-0 top-0 h-[420px]" />
       <TitleBar status={status} mode={settings?.mode ?? 'full'} onMode={setMode} />
+      <AnimatePresence>
+        {settings && !settings.welcomed && (
+          <Welcome
+            onClose={() => {
+              window.santana.setWelcomed();
+              setSettings((s) => (s ? { ...s, welcomed: true } : s));
+            }}
+          />
+        )}
+      </AnimatePresence>
 
       <div className="relative flex min-h-0 flex-1">
         <nav className="flex w-[196px] flex-none flex-col gap-0.5 px-3 pt-4 pb-3">
@@ -97,6 +126,18 @@ export function App() {
               <span className="switch" data-on={advanced} />
             </button>
             <span className="text-[10px] leading-snug text-[var(--text-3)]">{advanced ? 'Surowe wartości, SMART, wszystkie kolumny.' : 'Widok uproszczony.'}</span>
+            {info?.installed ? (
+              <>
+                <button className="mt-1 flex items-center justify-between gap-2 text-[12px] text-[var(--text-2)]" onClick={toggleAutostart}>
+                  Start z Windows
+                  <span className="switch" data-on={!!info.autostart} />
+                </button>
+                <span className="text-[10px] leading-snug text-[var(--text-3)]">{autoMsg ?? (info.autostart ? 'Po zalogowaniu, bez okna UAC.' : 'Wyłączony.')}</span>
+              </>
+            ) : (
+              info && <span className="mt-1 text-[10px] leading-snug text-[var(--text-3)]">{info.portable ? 'Wersja przenośna: bez startu z Windows.' : 'Tryb deweloperski.'}</span>
+            )}
+            {info && <span className="num text-[10px] text-[var(--text-3)]">wersja {info.version}</span>}
           </div>
         </nav>
 

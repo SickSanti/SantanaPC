@@ -12,6 +12,18 @@ export interface Settings {
   intervalMs: number;
   /** Widok zaawansowany: surowe wartości, wszystkie kolumny, atrybuty SMART. */
   advanced: boolean;
+  /** Start z Windows (zadanie w Harmonogramie). null = jeszcze nie ustawione (wersja zainstalowana włącza je domyślnie). */
+  autostart: boolean | null;
+  /** Powitanie przy pierwszym uruchomieniu już pokazane. */
+  welcomed: boolean;
+}
+
+export interface AppInfo {
+  version: string;
+  /** Wersja zainstalowana (Program Files); przenośna i deweloperska = false. */
+  installed: boolean;
+  portable: boolean;
+  autostart: boolean | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -22,6 +34,8 @@ export const DEFAULT_SETTINGS: Settings = {
   elevate: true,
   intervalMs: 1000,
   advanced: false,
+  autostart: null,
+  welcomed: false,
 };
 
 export type SidecarPhase =
@@ -131,4 +145,8 @@ export interface SantanaApi {
   diagCopyReport(): Promise<number>;
   openExternal(target: 'pawnio'): void;
   restartSidecar(): void;
+  appInfo(): Promise<AppInfo>;
+  setAutostart(enabled: boolean): Promise<{ ok: boolean; message: string }>;
+  installPawnIo(): Promise<{ ok: boolean; message: string }>;
+  setWelcomed(): void;
 }

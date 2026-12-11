@@ -162,6 +162,27 @@ _ = Task.Run(async () =>
                 try { await Send(new ActionResultMessage("enableSmallDumps", true, DumpFiles.EnableSmallDumps())); }
                 catch (Exception ex) { await Send(new ActionResultMessage("enableSmallDumps", false, ex.Message)); }
                 break;
+            case "setAutostart" when cmd.Enabled is { } en:
+            {
+                var sid = cmd.Sid;
+                _ = Task.Run(async () =>
+                {
+                    try { await Send(new ActionResultMessage("setAutostart", true, Setup.SetAutostart(en, sid))); }
+                    catch (Exception ex) { await Send(new ActionResultMessage("setAutostart", false, ex.Message)); }
+                });
+                break;
+            }
+            case "queryAutostart":
+                _ = Task.Run(async () => await Send(new ActionResultMessage("queryAutostart", true, Setup.AutostartEnabled() ? "on" : "off")));
+                break;
+            case "installPawnIo":
+                _ = Task.Run(async () =>
+                {
+                    if (!SystemProbe.IsAdmin()) { await Send(new ActionResultMessage("installPawnIo", false, "Instalacja wymaga uprawnień administratora.")); return; }
+                    try { await Send(new ActionResultMessage("installPawnIo", true, Setup.InstallPawnIo())); }
+                    catch (Exception ex) { await Send(new ActionResultMessage("installPawnIo", false, ex.Message)); }
+                });
+                break;
             case "fanKeepalive": fans?.Keepalive(); break;
             case "fanSet" when cmd.Id != null && cmd.Duty is { } duty:
                 try { fans?.Set(cmd.Id, duty); }

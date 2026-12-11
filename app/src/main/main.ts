@@ -7,6 +7,7 @@ import type { Disk, Mode } from '../shared/protocol';
 import type { IncidentSummary } from '../shared/types';
 import { IncidentStore } from './incidents';
 import { registerDiagnostics } from './diag-ipc';
+import { registerSetup } from './setup-ipc';
 import { FlightRecorder } from './recorder';
 import { getSettings, loadSettings, updateSettings } from './settings';
 import { SidecarManager } from './sidecar';
@@ -34,6 +35,7 @@ let incidents: IncidentStore | null = null;
 const history: HistoryPoint[] = [];
 let disks: Disk[] | null = null;
 let fans: FanManager | null = null;
+let startHidden = process.argv.includes('--autostart');
 
 const iconPath = () => path.join(app.getAppPath(), 'resources', 'icon.png');
 
@@ -56,7 +58,11 @@ function createWindow() {
       sandbox: true,
     },
   });
-  win.once('ready-to-show', () => win?.show());
+  // Start z Windows (--autostart): od razu do zasobnika, bez okna.
+  win.once('ready-to-show', () => {
+    if (!startHidden) win?.show();
+    startHidden = false;
+  });
   // Zamknięcie okna chowa aplikację do zasobnika — monitoring działa dalej.
   win.on('close', (e) => {
     if (quitting) return;
@@ -172,6 +178,13 @@ function start() {
   });
 
   registerDiagnostics({ userData: dataDir, sidecar, incidents: () => incidents, disks: () => disks });
+  registerSetup({
+    sidecar,
+    restartSidecar: () => {
+      const st = getSettings();
+      void sidecar.start(st.mode, st.elevate, st.intervalMs);
+    },
+  });
 
   ipcMain.handle('fans:get', () => fans?.state() ?? null);
   ipcMain.on('fans:set-profile', (_e, p: unknown) => fans?.setProfile(p));
