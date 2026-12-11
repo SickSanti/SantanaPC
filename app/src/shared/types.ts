@@ -1,5 +1,6 @@
 import type { Disk, DumpAnalysis, HelloMessage, Mode, SnapshotMessage } from './protocol';
 import type { CdbInfo, DiagReport, DumpsResult } from './diag';
+import type { CurvePoint, CurveProfile, FanProfile, FanRole, FanSource, FanState } from './fans';
 import type { HistoryPoint } from './metrics';
 
 export interface Settings {
@@ -112,6 +113,15 @@ export interface SantanaApi {
   deleteIncident(id: string): Promise<void>;
   saveTestIncident(): Promise<IncidentSummary | null>;
   onIncident(cb: (i: IncidentSummary) => void): () => void;
+  fansGet(): Promise<FanState | null>;
+  onFans(cb: (s: FanState) => void): () => void;
+  fansSetProfile(p: FanProfile): void;
+  fansSetChannel(id: string, patch: { name?: string; role?: FanRole; source?: FanSource }): void;
+  /** points = null → przywróć domyślną krzywą profilu */
+  fansSetCurve(id: string, profile: CurveProfile, points: CurvePoint[] | null): void;
+  fansCalibrate(id: string): void;
+  fansCancelCalibration(): void;
+  fansIdentify(id: string): void;
   diagScan(days: number): Promise<DiagReport>;
   diagDumps(): Promise<DumpsResult>;
   diagCdb(): Promise<CdbInfo>;

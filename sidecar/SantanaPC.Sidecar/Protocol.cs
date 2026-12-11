@@ -8,7 +8,7 @@ namespace SantanaPC.Sidecar;
 
 public static class ProtocolInfo
 {
-    public const int Version = 3;
+    public const int Version = 4;
 }
 
 // ---------- sidecar → Electron ----------
@@ -138,11 +138,54 @@ public sealed record LogMessage(string Level, string Message)
     public string Type => "log";
 }
 
+/// <summary>Kanał sterowania wentylatorem (LHM ISensor.Control). Mode: bios | software (przejęty przez SantanaPC).</summary>
+public sealed record FanChannelDto(
+    string Id,
+    string Name,
+    string Hardware,
+    string Kind,              // "board" | "gpu" | "controller"
+    string? FanSensorId,
+    double? Rpm,
+    double? Duty,
+    double Min,
+    double Max,
+    string Mode,
+    bool Busy);               // kalibracja / identyfikacja w toku
+
+public sealed record FansMessage(IReadOnlyList<FanChannelDto> Channels, bool Emergency, bool RecoveredFromCrash, string? Calibrating)
+{
+    public string Type => "fans";
+}
+
+public sealed record CalPointDto(double Duty, double Rpm);
+
+public sealed record CalibrationDto(
+    string Id,
+    string Phase,             // running | done | aborted | error
+    double Progress,
+    IReadOnlyList<CalPointDto> Points,
+    double? StopDuty,         // najniższa moc, przy której jeszcze się kręci
+    double? StartDuty,        // moc potrzebna, by ruszył z zatrzymania
+    double? MaxRpm,
+    string? Message);
+
+public sealed record CalibrationMessage(CalibrationDto Calibration)
+{
+    public string Type => "calibration";
+}
+
+public sealed record FanEventMessage(string Kind, string Message)
+{
+    public string Type => "fanEvent";
+}
+
 // ---------- Electron → sidecar ----------
 
-public sealed record Command(string Cmd, string? Token, int? Ms, string? Path = null, string? Cdb = null, string? Symbols = null);
+public sealed record Command(string Cmd, string? Token, int? Ms, string? Path = null, string? Cdb = null, string? Symbols = null, string? Id = null, double? Duty = null);
 // cmd: "auth" (token), "setInterval" (ms), "refreshDisks", "listDumps", "analyzeDump" (path, cdb, symbols),
-//      "enableSmallDumps", "shutdown"
+//      "enableSmallDumps", "shutdown",
+//      wentylatory: "fanSet" (id, duty), "fanAuto" (id), "fanAutoAll", "fanKeepalive", "fanCalibrate" (id),
+//      "fanCancelCalibration", "fanIdentify" (id)
 
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -155,6 +198,9 @@ public sealed record Command(string Cmd, string? Token, int? Ms, string? Path = 
 [JsonSerializable(typeof(DumpsMessage))]
 [JsonSerializable(typeof(DumpAnalysisMessage))]
 [JsonSerializable(typeof(ActionResultMessage))]
+[JsonSerializable(typeof(FansMessage))]
+[JsonSerializable(typeof(CalibrationMessage))]
+[JsonSerializable(typeof(FanEventMessage))]
 [JsonSerializable(typeof(Command))]
 public partial class Json : JsonSerializerContext
 {

@@ -1,6 +1,6 @@
 // Komunikaty sidecara (C#) — lustro sidecar/SantanaPC.Sidecar/Protocol.cs. Opis: /protocol.md.
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 export type Mode = 'safe' | 'full';
 
@@ -177,6 +177,58 @@ export interface LogMessage {
   message: string;
 }
 
+export interface FanChannel {
+  id: string;
+  name: string;
+  hardware: string;
+  kind: 'board' | 'gpu' | 'controller';
+  fanSensorId: string | null;
+  rpm: number | null;
+  duty: number | null;
+  min: number;
+  max: number;
+  /** bios = sterowanie BIOS / sterownika, software = przejęte przez SantanaPC */
+  mode: 'bios' | 'software' | 'default';
+  busy: boolean;
+}
+
+export interface FansMessage {
+  type: 'fans';
+  channels: FanChannel[];
+  emergency: boolean;
+  recoveredFromCrash: boolean;
+  calibrating: string | null;
+}
+
+export interface CalPoint {
+  duty: number;
+  rpm: number;
+}
+
+export interface Calibration {
+  id: string;
+  phase: 'running' | 'done' | 'aborted' | 'error';
+  progress: number;
+  points: CalPoint[];
+  /** Najniższa moc, przy której wentylator jeszcze się kręci. */
+  stopDuty: number | null;
+  /** Moc potrzebna do ruszenia z zatrzymania. */
+  startDuty: number | null;
+  maxRpm: number | null;
+  message: string | null;
+}
+
+export interface CalibrationMessage {
+  type: 'calibration';
+  calibration: Calibration;
+}
+
+export interface FanEventMessage {
+  type: 'fanEvent';
+  kind: 'emergency' | 'emergencyEnd' | 'watchdog' | string;
+  message: string;
+}
+
 export type SidecarMessage =
   | HelloMessage
   | SnapshotMessage
@@ -184,4 +236,7 @@ export type SidecarMessage =
   | DisksMessage
   | DumpsMessage
   | DumpAnalysisMessage
-  | ActionResultMessage;
+  | ActionResultMessage
+  | FansMessage
+  | CalibrationMessage
+  | FanEventMessage;

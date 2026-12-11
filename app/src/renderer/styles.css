@@ -175,6 +175,21 @@ button {
 .btn:hover {
   border-color: rgb(255 255 255 / 0.22);
 }
+.btn:disabled {
+  opacity: 0.45;
+}
+.sel {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line-2);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12px;
+}
+.sel option {
+  background: var(--panel-2);
+}
 .btn-ghost {
   border-color: transparent;
   background: transparent;

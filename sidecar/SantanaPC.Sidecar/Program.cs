@@ -49,6 +49,40 @@ if (args.Contains("--diag-dumps"))
     }
     return 0;
 }
+if (args.Contains("--diag-fans"))
+{
+    using var w = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
+    w.WriteLine($"admin={SystemProbe.IsAdmin()}");
+    Diag.Fans(w);
+    return 0;
+}
+if (Array.IndexOf(args, "--diag-fan-cal") is var fi and >= 0 && fi + 1 < args.Length)
+{
+    // Test programisty: kalibracja jednego kanału (po fragmencie identyfikatora), z pętlą odczytu w tle.
+    using var w = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
+    using var hws = new HardwareService(SidecarMode.Full, SystemProbe.CpuName());
+    using var fc = new FanController(hws.Computer, hws.Sync);
+    using var stop = new CancellationTokenSource();
+    var loop = Task.Run(async () =>
+    {
+        while (!stop.IsCancellationRequested) { var (d, _) = hws.Read(); fc.Keepalive(); fc.Tick(d, true); try { await Task.Delay(1000, stop.Token); } catch { } }
+    });
+    await Task.Delay(1500);
+    w.WriteLine($"recovered={fc.RecoveredFromCrash} CPU={fc.CpuTemp} GPU={fc.GpuTemp}");
+    foreach (var ch in fc.Message().Channels) w.WriteLine($"  {ch.Id} {ch.Hardware} {ch.Name} rpm={ch.Rpm} duty={ch.Duty} {ch.Min}-{ch.Max} mode={ch.Mode}");
+    var target = fc.Message().Channels.FirstOrDefault(c => c.Id.Contains(args[fi + 1]));
+    if (target != null)
+    {
+        var r = await fc.Calibrate(target.Id, p => { w.WriteLine($"  … {p.Progress:P0} {p.Message}"); return Task.CompletedTask; }, CancellationToken.None);
+        w.WriteLine($"WYNIK {r.Phase}: stop={r.StopDuty} start={r.StartDuty} maxRpm={r.MaxRpm} {r.Message}");
+        w.WriteLine("  " + string.Join(", ", r.Points.Select(p => $"{p.Duty}%={p.Rpm}")));
+        await Task.Delay(2500);
+        var after = fc.Message().Channels.First(c => c.Id == target.Id);
+        w.WriteLine($"PO: mode={after.Mode} duty={after.Duty} rpm={after.Rpm}");
+    }
+    stop.Cancel(); await loop;
+    return 0;
+}
 if (args.Contains("--diag-signals"))
 {
     using var w = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
@@ -83,6 +117,8 @@ if (opts.ParentPid is { } ppid)
 
 var interval = Math.Clamp(opts.IntervalMs, 250, 10_000);
 var refreshDisks = true; // pierwszy raport o dyskach od razu po starcie
+FanController? fans = null;
+var connected = true;
 
 // Polecenia z Electrona.
 _ = Task.Run(async () =>
@@ -92,7 +128,9 @@ _ = Task.Run(async () =>
         var line = await transport.ReadLineAsync(cts.Token);
         if (line == null)
         {
-            // Rozłączenie pipe = koniec. W teście ręcznym (--stdio) brak wejścia nic nie znaczy.
+            // Rozłączenie pipe = koniec (finally oddaje wentylatory BIOS-owi). W teście ręcznym (--stdio) brak wejścia nic nie znaczy.
+            connected = false;
+            fans?.AutoAll();
             if (!opts.Stdio) cts.Cancel();
             break;
         }
@@ -124,6 +162,24 @@ _ = Task.Run(async () =>
                 try { await Send(new ActionResultMessage("enableSmallDumps", true, DumpFiles.EnableSmallDumps())); }
                 catch (Exception ex) { await Send(new ActionResultMessage("enableSmallDumps", false, ex.Message)); }
                 break;
+            case "fanKeepalive": fans?.Keepalive(); break;
+            case "fanSet" when cmd.Id != null && cmd.Duty is { } duty:
+                try { fans?.Set(cmd.Id, duty); }
+                catch (Exception ex) { await Send(new LogMessage("warn", $"Sterowanie wentylatorem nieudane: {ex.Message}")); }
+                break;
+            case "fanAuto" when cmd.Id != null: fans?.Auto(cmd.Id); break;
+            case "fanAutoAll": fans?.AutoAll(); break;
+            case "fanCancelCalibration": fans?.CancelCalibration(); break;
+            case "fanIdentify" when cmd.Id != null && fans != null:
+                _ = fans.Identify(cmd.Id, cts.Token);
+                break;
+            case "fanCalibrate" when cmd.Id != null && fans != null:
+                _ = Task.Run(async () =>
+                {
+                    var res = await fans.Calibrate(cmd.Id, p => Send(new CalibrationMessage(p)), cts.Token);
+                    await Send(new CalibrationMessage(res));
+                });
+                break;
         }
     }
 });
@@ -154,6 +210,13 @@ try
         hw.EnabledGroups));
     await Send(new LogMessage("info", $"Czujniki gotowe po {openMs} ms."));
 
+    try
+    {
+        fans = new FanController(hw.Computer, hw.Sync);
+        fans.Event += (kind, message) => _ = Send(new FanEventMessage(kind, message));
+    }
+    catch (Exception ex) { await Send(new LogMessage("warn", $"Sterowanie wentylatorami niedostępne: {ex.Message}")); }
+
     long seq = 0;
     var lastDisks = Stopwatch.StartNew();
     while (!cts.IsCancellationRequested)
@@ -162,6 +225,16 @@ try
         var (data, signals) = hw.Read();
         var elapsed = sw.Elapsed.TotalMilliseconds;
         await Send(new SnapshotMessage(++seq, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Math.Round(elapsed, 1), data, signals));
+        if (fans != null)
+        {
+            try { fans.Tick(data, connected); }
+            catch (Exception ex) { await Send(new LogMessage("warn", $"Wentylatory: {ex.Message}")); }
+            if (fans.Dirty)
+            {
+                fans.Dirty = false;
+                await Send(fans.Message());
+            }
+        }
 
         // Zdrowie dysków co 5 min (wartości SMART zmieniają się powoli) albo na żądanie.
         if (refreshDisks || lastDisks.Elapsed > TimeSpan.FromMinutes(5))
@@ -183,7 +256,8 @@ catch (Exception ex) when (ex is not OperationCanceledException)
 }
 finally
 {
-    // Etap 4: tutaj przywracanie sterowania wentylatorami przez BIOS (fail-safe).
+    // Fail-safe: każde wyjście z sidecara (także po zniknięciu Electrona) oddaje wentylatory BIOS-owi.
+    try { fans?.Dispose(); } catch { }
     hw?.Dispose();
     transport.Dispose();
 }
@@ -200,6 +274,9 @@ Task Send<T>(T message)
         DumpsMessage m => JsonSerializer.Serialize(m, Json.Default.DumpsMessage),
         DumpAnalysisMessage m => JsonSerializer.Serialize(m, Json.Default.DumpAnalysisMessage),
         ActionResultMessage m => JsonSerializer.Serialize(m, Json.Default.ActionResultMessage),
+        FansMessage m => JsonSerializer.Serialize(m, Json.Default.FansMessage),
+        CalibrationMessage m => JsonSerializer.Serialize(m, Json.Default.CalibrationMessage),
+        FanEventMessage m => JsonSerializer.Serialize(m, Json.Default.FanEventMessage),
         _ => throw new ArgumentException("Nieznany typ komunikatu"),
     };
     return transport.WriteLineAsync(json, cts.Token);

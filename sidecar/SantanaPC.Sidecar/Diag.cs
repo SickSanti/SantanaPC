@@ -72,6 +72,27 @@ public static class Diag
         }
     }
 
+    /// <summary>Tylko odczyt: jakie wentylatory i kanały sterowania widzi LHM (nic nie zmienia).</summary>
+    public static void Fans(TextWriter o)
+    {
+        var c = new Computer { IsMotherboardEnabled = true, IsGpuEnabled = true, IsControllerEnabled = true, IsCpuEnabled = true };
+        c.Open();
+        void Walk(IHardware hw, string indent)
+        {
+            hw.Update();
+            o.WriteLine($"{indent}=== {hw.Name} | {hw.HardwareType} | {hw.Identifier}");
+            foreach (var s in hw.Sensors.Where(s => s.SensorType is SensorType.Fan or SensorType.Control or SensorType.Temperature))
+            {
+                var ctl = s.Control;
+                o.WriteLine($"{indent}  {s.SensorType,-11} {s.Index,2} {s.Name,-28} = {s.Value?.ToString("0.#") ?? "-"}" +
+                            (ctl != null ? $"  [ctl mode={ctl.ControlMode} sw={ctl.SoftwareValue} min={ctl.MinSoftwareValue} max={ctl.MaxSoftwareValue}]" : ""));
+            }
+            foreach (var sub in hw.SubHardware) Walk(sub, indent + "  ");
+        }
+        foreach (var hw in c.Hardware) Walk(hw, "");
+        c.Close();
+    }
+
     private static string Fmt(object? v)
     {
         if (v == null) return "null";

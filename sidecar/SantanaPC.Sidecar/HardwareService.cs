@@ -24,6 +24,8 @@ public sealed class HardwareService : IDisposable
     private readonly bool _safeCards;       // w trybie Anti-Cheat liczniki Windows zastępują karty CPU i RAM
     private readonly string _cpuName;
     public Computer Computer => _computer;
+    /// <summary>Blokada dostępu do sprzętu: odczyt czujników i zapis sterowania wentylatorami nie mogą się przeplatać.</summary>
+    public object Sync { get; } = new();
     public SidecarMode Mode { get; }
     public IReadOnlyList<string> EnabledGroups { get; }
 
@@ -64,7 +66,7 @@ public sealed class HardwareService : IDisposable
             list.Add(_pdh.Cpu(_cpuName));
             list.Add(SafeProbes.Memory());
         }
-        foreach (var hw in _computer.Hardware) Collect(hw, null, list);
+        lock (Sync) foreach (var hw in _computer.Hardware) Collect(hw, null, list);
 
         var s = _pdh.Signals();
         List<GpuThrottleDto> gpu;

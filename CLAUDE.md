@@ -69,6 +69,25 @@ Dwa tryby czujników:
   - mikrokod 0x12F (aktualny);
   - brak BSOD i minidumpów.
 
+## Etap 4 (wentylatory)
+- Działa uniwersalnie, bez bazy płyt. Kanały to wszystko, co LHM wystawia jako `ISensor.Control`.
+- Para „sterowanie ↔ obroty”: ten sam układ i ten sam indeks. Czujnik obrotów LHM aktywuje dopiero po pierwszym obrocie, więc jest szukany na bieżąco (`Channel.Fan`).
+- Sidecar (`FanController.cs`): wykonuje polecenia, kalibruje i pilnuje bezpieczeństwa (zob. `protocol.md`). Odczyt i zapis sprzętu idą przez wspólną blokadę `HardwareService.Sync`.
+- `main/fans.ts` (`FanManager`) prowadzi pętlę co próbkę:
+  - temperatura wygładzana EMA: w górę 0,5, w dół 0,15;
+  - moc rośnie do +10%/s, spada do −2%/s, różnice mniejsze niż 2% są pomijane;
+  - konfiguracja w `userData\fans.json`.
+- `shared/fans.ts`: role, profile (BIOS / Cichy / Zrównoważony / Wydajny), krzywe domyślne dla procesora i karty graficznej, minimum mocy (procesor 25%, inne 15%, albo próg zatrzymania + 5%).
+- **Zasada bezpieczeństwa:**
+  - kanał bez roli zostaje pod BIOS, pompa zawsze pod BIOS;
+  - wentylatory GPU są sterowane tylko po nadaniu im roli;
+  - profil BIOS oznacza, że aplikacja nic nie przejmuje;
+  - przy uśpieniu i przy zamykaniu aplikacji wszystko wraca do BIOS.
+- U użytkownika: Nuvoton NCT6796D-R (7 złączy; kręcą się złącze 2, ok. 1550 obr./min przy 100%, i złącze 7) oraz RTX 4070 SUPER (2 wentylatory, 30–100%).
+  - Kalibracja złącza 7: 600–1890 obr./min, nie zatrzymuje się przy 0%.
+  - Po kalibracji BIOS przejął wentylator z powrotem (40,8%, sprawdzone).
+- Narzędzia programisty: `--diag-fans` (tylko odczyt) i `--diag-fan-cal <fragment id>`.
+
 ## Etapy
 1. **Audyt + szkielet + strumień na żywo w obu trybach**: gotowe.
 2. **Dashboard (sparkline, ostrzeżenia o throttlingu) + czarna skrzynka (bufor 2 min) + zdrowie dysków**: gotowe, przetestowane przez użytkownika 2026-12-11. Wysokie temperatury CPU pod obciążeniem to znany problem: słabe chłodzenie, użytkownik planuje kupić lepsze.

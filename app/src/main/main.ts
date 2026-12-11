@@ -1,4 +1,6 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, Notification, shell, Tray } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, Notification, powerMonitor, shell, Tray } from 'electron';
+import { PROFILE_LABEL, type FanProfile } from '../shared/fans';
+import { FanManager } from './fans';
 import path from 'node:path';
 import { extractMetrics, HISTORY_MAX, toHistoryPoint, type HistoryPoint } from '../shared/metrics';
 import type { Disk, Mode } from '../shared/protocol';
@@ -31,6 +33,7 @@ let recorder: FlightRecorder | null = null;
 let incidents: IncidentStore | null = null;
 const history: HistoryPoint[] = [];
 let disks: Disk[] | null = null;
+let fans: FanManager | null = null;
 
 const iconPath = () => path.join(app.getAppPath(), 'resources', 'icon.png');
 
@@ -93,6 +96,16 @@ function refreshTray() {
       { label: 'Tryb Pełny (PawnIO)', type: 'radio', checked: s.mode === 'full', click: () => setMode('full') },
       { label: 'Tryb Anti-Cheat (awaryjny, bez sterownika)', type: 'radio', checked: s.mode === 'safe', click: () => setMode('safe') },
       { type: 'separator' },
+      {
+        label: 'Wentylatory',
+        submenu: (['bios', 'quiet', 'balanced', 'performance'] as FanProfile[]).map((p) => ({
+          label: p === 'bios' ? 'BIOS (bez sterowania)' : PROFILE_LABEL[p],
+          type: 'radio' as const,
+          checked: fans?.profile === p,
+          click: () => fans?.setProfile(p),
+        })),
+      },
+      { type: 'separator' },
       { label: 'Zamknij', click: () => app.quit() },
     ]),
   );
@@ -114,6 +127,21 @@ function start() {
   const prev = recorder.readPrevious();
   recorder.start();
 
+  fans = new FanManager(
+    dataDir,
+    sidecar,
+    (st) => {
+      if (win && win.isVisible()) win.webContents.send('fans:state', st);
+    },
+    () => refreshTray(),
+  );
+  sidecar.on('fanEvent', (e) => {
+    if ((e.kind === 'emergency' || e.kind === 'watchdog') && Notification.isSupported())
+      new Notification({ title: e.kind === 'emergency' ? 'SantanaPC: wysoka temperatura' : 'SantanaPC: wentylatory wróciły do BIOS', body: e.message, icon: iconPath() }).show();
+  });
+  powerMonitor.on('suspend', () => fans?.release());
+  powerMonitor.on('resume', () => fans?.resume());
+
   createWindow();
   buildTray();
 
@@ -132,6 +160,7 @@ function start() {
   });
   sidecar.on('snapshot', (snap) => {
     recorder?.push(snap);
+    fans?.onSnapshot(snap);
     history.push(toHistoryPoint(extractMetrics(snap)));
     if (history.length > HISTORY_MAX) history.splice(0, history.length - HISTORY_MAX);
     // Okno schowane = nie wysyłamy danych do interfejsu (oszczędność CPU). Czarna skrzynka zapisuje dalej.
@@ -143,6 +172,14 @@ function start() {
   });
 
   registerDiagnostics({ userData: dataDir, sidecar, incidents: () => incidents, disks: () => disks });
+
+  ipcMain.handle('fans:get', () => fans?.state() ?? null);
+  ipcMain.on('fans:set-profile', (_e, p: unknown) => fans?.setProfile(p));
+  ipcMain.on('fans:set-channel', (_e, id: unknown, patch: unknown) => fans?.setChannel(id, patch));
+  ipcMain.on('fans:set-curve', (_e, id: unknown, profile: unknown, points: unknown) => fans?.setCurve(id, profile, points));
+  ipcMain.on('fans:calibrate', (_e, id: unknown) => fans?.calibrate(id));
+  ipcMain.on('fans:cancel-calibration', () => fans?.cancelCalibration());
+  ipcMain.on('fans:identify', (_e, id: unknown) => fans?.identify(id));
 
   ipcMain.handle('history:get', () => history);
   ipcMain.handle('disks:get', () => disks);
@@ -201,11 +238,12 @@ function announceIncident(summary: IncidentSummary) {
   }
 }
 
-// Zamykanie: najpierw grzecznie zatrzymujemy sidecar (w etapie 4 przywróci on sterowanie wentylatorami BIOS).
+// Zamykanie: wentylatory do BIOS, potem grzecznie zatrzymujemy sidecar (który i tak oddaje je BIOS-owi przy wyjściu).
 app.on('before-quit', (e) => {
   if (quitting) return;
   quitting = true;
   recorder?.markClean();
+  fans?.release();
   e.preventDefault();
   void sidecar.stop().finally(() => app.quit());
 });

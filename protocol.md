@@ -73,7 +73,24 @@ Bez administratora lista jest pusta.
 - `{"cmd":"analyzeDump","path":…,"cdb":…,"symbols":…}` → `{"type":"dumpAnalysis","analysis":{…}}`. Sidecar uruchamia tylko cdb.exe z `WindowsApps\Microsoft.WinDbg_*` albo `Windows Kits` i tylko dla ścieżek z listy powyżej. Limit to 6 min.
 - `{"cmd":"enableSmallDumps"}` → `{"type":"actionResult",…}` (CrashDumpEnabled=3, gdy było 0).
 
+### Wentylatory (od v4)
+- `fans` (sidecar → Electron) przychodzi przy starcie i przy każdej zmianie stanu. Zawiera kanały, czyli każdy `ISensor.Control` z LHM (Super I/O, GPU, kontrolery USB), oraz pola `emergency`, `recoveredFromCrash` i `calibrating`.
+- Komendy:
+  - `fanSet {id,duty}`;
+  - `fanAuto {id}`;
+  - `fanAutoAll`;
+  - `fanKeepalive`;
+  - `fanCalibrate {id}` → kolejne komunikaty `calibration` (running…done/aborted/error);
+  - `fanCancelCalibration`;
+  - `fanIdentify {id}` (5 s na 100%).
+- Bezpieczeństwo w sidecarze:
+  - watchdog: brak `fanSet`/`fanKeepalive` przez 6 s albo rozłączenie pipe → wszystkie kanały wracają do BIOS (`fanEvent` „watchdog”);
+  - CPU ≥ 95 °C lub GPU ≥ 90 °C → przejęte kanały na 100% do spadku poniżej 85/80 °C (`fanEvent` „emergency”/„emergencyEnd”);
+  - wyjście z sidecara → SetDefault;
+  - znacznik `%ProgramData%\SantanaPC\fans-active` istnieje, dopóki jakiś kanał jest przejęty.
+
 ## Zmiany wersji
 - **1** (etap 1): hello, snapshot, log; auth, setInterval, shutdown.
 - **2** (etap 2): `snapshot.signals`, komunikat `disks`, komenda `refreshDisks`.
 - **3** (etap 3): `listDumps`, `analyzeDump`, `enableSmallDumps`; `Disk.driveNumber`.
+- **4** (etap 4): wentylatory: `fans`, `calibration`, `fanEvent`, komendy `fan*`.

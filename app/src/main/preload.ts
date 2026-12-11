@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type { Disk, Mode, SnapshotMessage } from '../shared/protocol';
 import type { IncidentSummary, SantanaApi, SidecarStatus } from '../shared/types';
+import type { FanState } from '../shared/fans';
 
 const on = <T>(channel: string, cb: (v: T) => void) => {
   const h = (_e: IpcRendererEvent, v: T) => cb(v);
@@ -28,6 +29,14 @@ const api: SantanaApi = {
   deleteIncident: (id) => ipcRenderer.invoke('incidents:delete', id),
   saveTestIncident: () => ipcRenderer.invoke('incidents:test'),
   onIncident: (cb) => on<IncidentSummary>('incidents:new', cb),
+  fansGet: () => ipcRenderer.invoke('fans:get'),
+  onFans: (cb) => on<FanState>('fans:state', cb),
+  fansSetProfile: (p) => ipcRenderer.send('fans:set-profile', p),
+  fansSetChannel: (id, patch) => ipcRenderer.send('fans:set-channel', id, patch),
+  fansSetCurve: (id, profile, points) => ipcRenderer.send('fans:set-curve', id, profile, points),
+  fansCalibrate: (id) => ipcRenderer.send('fans:calibrate', id),
+  fansCancelCalibration: () => ipcRenderer.send('fans:cancel-calibration'),
+  fansIdentify: (id) => ipcRenderer.send('fans:identify', id),
   diagScan: (days) => ipcRenderer.invoke('diag:scan', days),
   diagDumps: () => ipcRenderer.invoke('diag:dumps'),
   diagCdb: () => ipcRenderer.invoke('diag:cdb'),

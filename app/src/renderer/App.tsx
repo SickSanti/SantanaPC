@@ -11,17 +11,18 @@ import { Dashboard } from './views/Dashboard';
 import { Disks } from './views/Disks';
 import { Recorder } from './views/Recorder';
 import { Diagnostics } from './views/Diagnostics';
+import { Fans } from './views/Fans';
 import { judgeDisk } from '../shared/disks';
 
-type View = 'dashboard' | 'sensors' | 'disks' | 'recorder' | 'diag';
+type View = 'dashboard' | 'sensors' | 'disks' | 'recorder' | 'diag' | 'fans';
 
-const NAV: { id: View | 'fans'; label: string; hint?: string; disabled?: boolean }[] = [
+const NAV: { id: View; label: string; hint?: string; disabled?: boolean }[] = [
   { id: 'dashboard', label: 'Pulpit' },
   { id: 'sensors', label: 'Czujniki' },
   { id: 'disks', label: 'Dyski' },
   { id: 'diag', label: 'Diagnostyka' },
   { id: 'recorder', label: 'Czarna skrzynka' },
-  { id: 'fans', label: 'Wentylatory', hint: 'etap 4', disabled: true },
+  { id: 'fans', label: 'Wentylatory' },
 ];
 
 const TITLES: Record<View, [string, string]> = {
@@ -30,6 +31,7 @@ const TITLES: Record<View, [string, string]> = {
   disks: ['Dyski', 'Zdrowie SMART'],
   recorder: ['Czarna skrzynka', 'Ostatnie 2 minuty przed awarią'],
   diag: ['Diagnostyka', 'Stabilność systemu'],
+  fans: ['Wentylatory', 'Krzywe i profile'],
 };
 
 export function App() {
@@ -136,7 +138,9 @@ export function App() {
             )}
           </div>
 
-          {view === 'diag' ? (
+          {view === 'fans' ? (
+            <Fans />
+          ) : view === 'diag' ? (
             <Diagnostics advanced={advanced} isAdmin={!!status?.hello?.isAdmin} onOpenIncident={openIncident} />
           ) : view === 'recorder' ? (
             <Recorder advanced={advanced} focusId={focusIncident} />

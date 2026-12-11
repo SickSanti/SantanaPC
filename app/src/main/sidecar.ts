@@ -7,7 +7,10 @@ import path from 'node:path';
 import {
   PROTOCOL_VERSION,
   type ActionResultMessage,
+  type Calibration,
   type Disk,
+  type FanEventMessage,
+  type FansMessage,
   type DumpAnalysis,
   type DumpsMessage,
   type Mode,
@@ -45,6 +48,9 @@ export interface SidecarEvents {
   dumps: [DumpsMessage];
   dumpAnalysis: [DumpAnalysis];
   actionResult: [ActionResultMessage];
+  fans: [FansMessage];
+  calibration: [Calibration];
+  fanEvent: [FanEventMessage];
 }
 
 export class SidecarManager extends EventEmitter<SidecarEvents> {
@@ -207,6 +213,15 @@ export class SidecarManager extends EventEmitter<SidecarEvents> {
         break;
       case 'actionResult':
         this.emit('actionResult', msg);
+        break;
+      case 'fans':
+        this.emit('fans', msg);
+        break;
+      case 'calibration':
+        this.emit('calibration', msg.calibration);
+        break;
+      case 'fanEvent':
+        this.emit('fanEvent', msg);
         break;
       case 'log':
         console.log(`[sidecar:${msg.level}] ${msg.message}`);
