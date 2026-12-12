@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSource } from '../lib/source';
 import { diffSnapshots, summarizeDiff, type Change, type PcSnapshot, type SnapshotSummary } from '../../shared/snapshots';
 
 /*
@@ -19,6 +20,8 @@ const CHANGE_STYLE: Record<Change, { color: string; label: string }> = {
 const when = (ms: number) => new Date(ms).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' });
 
 export function Snapshots() {
+  const src = useSource();
+  const ro = src.readOnly;
   const [list, setList] = useState<SnapshotSummary[]>([]);
   const [name, setName] = useState('');
   const [creating, setCreating] = useState(false);
@@ -30,28 +33,37 @@ export function Snapshots() {
   const [onlyDiff, setOnlyDiff] = useState(true);
 
   const reload = useCallback(async () => {
-    const l = await window.santana.snapshotsList();
+    const l = await src.snapshotsList();
     setList(l);
     return l;
-  }, []);
+  }, [src]);
   useEffect(() => {
-    void reload().then((l) => l[0] && setAId((cur) => cur ?? l[0].id));
-  }, [reload]);
+    void reload().then((l) => {
+      if (!l[0]) return;
+      // Podgląd paczki: bez „Teraz” (to byłby mój komputer). Najstarsza vs najnowsza; jedna migawka = sam jej stan.
+      if (ro) {
+        setAId(l[l.length - 1].id);
+        setBId(l[0].id);
+        if (l.length === 1) setOnlyDiff(false);
+      } else setAId((cur) => cur ?? l[0].id);
+    });
+  }, [reload, ro]);
 
   useEffect(() => {
     setA(null);
-    if (aId) void window.santana.snapshotGet(aId).then(setA);
-  }, [aId]);
+    if (aId) void src.snapshotGet(aId).then(setA);
+  }, [aId, src]);
 
   const loadB = useCallback(async () => {
     setB(null);
+    if (ro && bId === NOW) return;
     setLoadingB(true);
     try {
-      setB(bId === NOW ? await window.santana.snapshotCurrent() : await window.santana.snapshotGet(bId));
+      setB(bId === NOW ? await window.santana.snapshotCurrent() : await src.snapshotGet(bId));
     } finally {
       setLoadingB(false);
     }
-  }, [bId]);
+  }, [bId, src, ro]);
   useEffect(() => {
     if (aId) void loadB();
   }, [aId, loadB]);
@@ -80,6 +92,7 @@ export function Snapshots() {
   return (
     <div className="grid gap-3" style={{ gridTemplateColumns: '280px minmax(0, 1fr)' }}>
       <aside className="flex flex-col gap-2">
+        {!ro && (
         <div className="panel flex flex-col gap-2 px-3 py-3">
           <div className="label">Nowa migawka</div>
           <input
@@ -97,6 +110,7 @@ export function Snapshots() {
             Zapisuje: BIOS, sterownik GPU, średnie temperatury z ostatniej minuty, liczniki SMART, awarie z 30 dni i wynik audytu. Najlepiej zrobić ją w spoczynku.
           </div>
         </div>
+        )}
 
         <div className="label px-1 pt-2">Zapisane ({list.length})</div>
         {list.length === 0 && <div className="px-1 text-[12px] text-[var(--text-3)]">Brak migawek.</div>}
@@ -110,9 +124,11 @@ export function Snapshots() {
               <span className="block truncate text-[12px]">{s.name}</span>
               <span className="num block text-[11px] text-[var(--text-3)]">{when(s.createdAt)}</span>
             </button>
-            <button className="btn btn-ghost h-6 px-1.5 text-[11px] opacity-0 group-hover:opacity-100" onClick={() => remove(s.id)} title="Usuń migawkę">
-              Usuń
-            </button>
+            {!ro && (
+              <button className="btn btn-ghost h-6 px-1.5 text-[11px] opacity-0 group-hover:opacity-100" onClick={() => remove(s.id)} title="Usuń migawkę">
+                Usuń
+              </button>
+            )}
           </div>
         ))}
       </aside>
@@ -120,8 +136,8 @@ export function Snapshots() {
       <div className="flex min-w-0 flex-col gap-3">
         {!aId ? (
           <div className="panel px-5 py-6 text-[13px] leading-relaxed text-[var(--text-2)]">
-            Zapisz migawkę przed zmianą (nowy sterownik, wymiana dysku, aktualizacja BIOS-u, czyszczenie DDU). Po zmianie porównasz ją z bieżącym stanem i zobaczysz konkretne
-            różnice: temperatury, liczniki SMART, liczbę awarii.
+            {ro ? 'Paczka nie zawiera migawek.' : <>Zapisz migawkę przed zmianą (nowy sterownik, wymiana dysku, aktualizacja BIOS-u, czyszczenie DDU). Po zmianie porównasz ją z bieżącym stanem i zobaczysz konkretne
+            różnice: temperatury, liczniki SMART, liczbę awarii.</>}
           </div>
         ) : (
           <>
@@ -136,16 +152,16 @@ export function Snapshots() {
               </select>
               <span className="text-[var(--text-3)]">z</span>
               <select className="sel" value={bId} onChange={(e) => setBId(e.target.value)}>
-                <option value={NOW}>Stan bieżący (teraz)</option>
+                {!ro && <option value={NOW}>Stan bieżący (teraz)</option>}
                 {list
-                  .filter((s) => s.id !== aId)
+                  .filter((s) => s.id !== aId || (ro && list.length === 1))
                   .map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name} · {when(s.createdAt)}
                     </option>
                   ))}
               </select>
-              {bId === NOW && (
+              {bId === NOW && !ro && (
                 <button className="btn btn-ghost h-7 text-[11px]" onClick={loadB} disabled={loadingB}>
                   Odśwież
                 </button>

@@ -1,8 +1,9 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type { Disk, Mode, SnapshotMessage } from '../shared/protocol';
 import type { IncidentSummary, NotifyEntry, SantanaApi, Settings, SidecarStatus, StressState, UpdateState } from '../shared/types';
 import type { SmartDiskHistory } from '../shared/smart';
 import type { FanState } from '../shared/fans';
+import type { OpenResult } from '../shared/package';
 
 const on = <T>(channel: string, cb: (v: T) => void) => {
   const h = (_e: IpcRendererEvent, v: T) => cb(v);
@@ -70,6 +71,12 @@ const api: SantanaApi = {
   driversScan: () => ipcRenderer.invoke('drivers:scan'),
   driversWu: (force) => ipcRenderer.invoke('drivers:wu', force),
   driversOpen: (target) => ipcRenderer.send('drivers:open', target),
+  packageExport: () => ipcRenderer.invoke('package:export'),
+  packageOpenDialog: () => ipcRenderer.invoke('package:open-dialog'),
+  packageOpenPath: (p) => ipcRenderer.invoke('package:open-path', p),
+  packagePending: () => ipcRenderer.invoke('package:pending'),
+  onPackageOpened: (cb) => on<OpenResult>('package:opened', cb),
+  pathForFile: (file) => webUtils.getPathForFile(file),
   notifyClear: () => ipcRenderer.invoke('notify:clear'),
   onNotify: (cb) => on<NotifyEntry>('notify:new', cb),
   smartHistory: () => ipcRenderer.invoke('smart:history'),

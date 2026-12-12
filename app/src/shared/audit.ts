@@ -24,6 +24,8 @@ export interface AuditItem {
 export interface AuditReport {
   at: number;
   items: AuditItem[];
+  /** monitory z odświeżaniem (od 1.1.0; do podsumowania sprzętu w paczce .santanapc) */
+  monitors?: MonitorInfo[] | null;
 }
 
 export const VERDICT_LABEL: Record<Verdict, string> = { ok: 'OK', warn: 'Ostrzeżenie', info: 'Do sprawdzenia' };

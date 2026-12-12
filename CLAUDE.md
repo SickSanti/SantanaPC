@@ -182,6 +182,13 @@ Dwa tryby czujników:
 - Od 1.0.7 sekcja „Biblioteki dla gier” (`judgeRuntimes`): Visual C++ 2015–2022 x64/x86 z rejestru `VC\Runtimes` (minimum 14.40, inaczej link `aka.ms/vs/17/release/vc_redist.<arch>.exe`), Visual C++ 2005–2013 z listy programów (tylko informacja), DirectX June 2010 (`d3dx9_43.dll` w System32/SysWOW64), .NET Desktop Runtime. Wszystko jest kompletne u użytkownika.
 - U użytkownika: Realtek HD Audio z 2022 („Stary”), BIOS 13.01 z 09.2025 („Sprawdź”), WU: drukarka Canon, VirtualBox Host-Only wyłączony (kod 22).
 
+## Etap 8 (paczka `.santanapc`, wydany w 1.1.0, 2026-12-12)
+- Format, anonimizacja i odczyt opisane w `protocol.md` („Format .santanapc”). Protokół sidecara bez zmian (v6).
+- Pliki: `shared/sanitize.ts` (jeden `Sanitizer` dla raportu tekstowego i paczki; `findLeaks` przed zapisem), `shared/package.ts` (typy, `validatePackage`, limity), `main/local-identity.ts` (login, nazwa komputera, IP, MAC tego komputera), `main/package.ts` (zbieranie, eksport, odczyt, IPC `package:*`, argument startowy i `second-instance`).
+- Okno: `renderer/lib/source.tsx` (`DataSource`: `liveSource` albo `previewSource`; zakładki biorą dane przez `useSource()` i ukrywają przyciski zmieniające cokolwiek, gdy `readOnly`), `components/PreviewBar.tsx` (pasek podglądu, sprzęt znajomego, `PreviewBoundary` na uszkodzone dane). W podglądzie Pulpit, Czujniki, Wentylatory i Ustawienia są wyszarzone, a przełącznik trybu zablokowany.
+- Migawki w podglądzie: bez „Teraz” (to byłby stan mojego komputera); porównanie najstarszej z najnowszą.
+- Test anonimizacji na danych użytkownika: 0 przecieków, paczka ~14 KB. Przetestowane przez użytkownika 2026-12-12 („testy ok”).
+
 ## Etapy
 1. **Audyt + szkielet + strumień na żywo w obu trybach**: gotowe.
 2. **Dashboard (sparkline, ostrzeżenia o throttlingu) + czarna skrzynka (bufor 2 min) + zdrowie dysków**: gotowe, przetestowane przez użytkownika 2026-12-11. Wysokie temperatury CPU pod obciążeniem to znany problem: słabe chłodzenie, użytkownik planuje kupić lepsze.
@@ -190,6 +197,6 @@ Dwa tryby czujników:
 5. **Pakowanie: instalator, autostart przez Harmonogram zadań z najwyższymi uprawnieniami (bez UAC przy każdym starcie)**: gotowe, przetestowane przez użytkownika 2026-12-11.
 6. Diagnostyka „level wyżej”: top procesy w czarnej skrzynce, migawki „Przed / Po”, przyrost SMART, audyt konfiguracji, powiadomienia. Przetestowane przez użytkownika 2026-12-12.
 7. Wygoda i chłodzenie: profile wentylatorów pod aplikacje (z czasem schłodzenia), temperatura w ikonie zasobnika, wykrywacz konfliktów PWM, histereza i czas reakcji, wiele czujników jako źródło, stres-test krzywych, menu w grupach. Gotowe. Test 2026-12-12: ikona i płynność ok; do sprawdzenia: menu, własne czujniki, profile pod aplikacje, konflikty, stres-test.
-8. Dystrybucja: paczka `.santanapc` (gzip JSON, zanonimizowana) z trybem podglądu tylko do odczytu, wersja 1.1.0. Aktualizacje z GitHuba już działają (1.0.3).
+8. Dystrybucja: paczka `.santanapc` (gzip JSON, zanonimizowana) z trybem podglądu tylko do odczytu. Gotowe, wydane jako 1.1.0, przetestowane przez użytkownika 2026-12-12.
 
 Po każdym etapie podaj użytkownikowi konkretne kroki testu.

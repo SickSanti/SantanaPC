@@ -2,6 +2,7 @@ import type { Disk } from '../../shared/protocol';
 import { formatHours, judgeDisk } from '../../shared/disks';
 import { HealthBadge } from './Dashboard';
 import { describeIncrease, type SmartDiskHistory } from '../../shared/smart';
+import { useSource } from '../lib/source';
 
 export function Disks({
   disks,
@@ -16,7 +17,9 @@ export function Disks({
   smart: SmartDiskHistory[];
   onAck: (key: string) => void;
 }) {
-  if (!isAdmin)
+  const ro = useSource().readOnly;
+  if (ro && !disks) return <div className="panel px-5 py-6 text-[13px] text-[var(--text-2)]">Paczka nie zawiera danych SMART (znajomy nie miał uprawnień administratora).</div>;
+  if (!isAdmin && !ro)
     return (
       <div className="panel px-5 py-6 text-[13px] text-[var(--text-2)]">
         Zdrowie dysków (SMART) wymaga uprawnień administratora. Uruchom czujniki ponownie i zgódź się w oknie UAC.
@@ -28,21 +31,25 @@ export function Disks({
   return (
     <div className="flex flex-col gap-3">
       {disks.map((d) => (
-        <DiskCard key={d.id} d={d} advanced={advanced} history={smart.find((h) => h.key === d.key) ?? null} onAck={onAck} />
+        <DiskCard key={d.id} d={d} advanced={advanced} history={smart.find((h) => h.key === d.key) ?? null} onAck={ro ? null : onAck} />
       ))}
+      {ro ? (
+        <div className="text-[11px] text-[var(--text-3)]">Stan dysków z chwili eksportu paczki. Czerwony baner = przyrost uszkodzeń, którego znajomy jeszcze nie potwierdził.</div>
+      ) : (
       <div className="flex items-center gap-3 text-[11px] text-[var(--text-3)]">
         Dane SMART odświeżają się co 5 minut. SantanaPC zapamiętuje liczniki uszkodzeń i ostrzega, gdy któryś wzrośnie.
         <button className="btn btn-ghost h-6 px-2 text-[11px]" onClick={() => window.santana.refreshDisks()}>
           Odśwież teraz
         </button>
       </div>
+      )}
     </div>
   );
 }
 
 const fmtWhen = (ms: number) => new Date(ms).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' });
 
-function DiskCard({ d, advanced, history, onAck }: { d: Disk; advanced: boolean; history: SmartDiskHistory | null; onAck: (key: string) => void }) {
+function DiskCard({ d, advanced, history, onAck }: { d: Disk; advanced: boolean; history: SmartDiskHistory | null; onAck: ((key: string) => void) | null }) {
   const v = judgeDisk(d);
   const fresh = history?.increases.filter((i) => !i.acked) ?? [];
   const border = fresh.length || v.health === 'bad' ? 'rgb(255 59 79 / 0.4)' : v.health === 'caution' ? 'rgb(245 182 74 / 0.35)' : undefined;
@@ -87,9 +94,11 @@ function DiskCard({ d, advanced, history, onAck }: { d: Disk; advanced: boolean;
             ))}
             <div className="pt-1 text-[var(--text-2)]">Skopiuj ważne pliki na inny nośnik. Każdy kolejny wzrost oznacza, że powierzchnia dysku dalej się psuje.</div>
           </div>
-          <button className="btn h-7 flex-none text-[11px]" onClick={() => history && onAck(history.key)}>
-            Przyjmuję do wiadomości
-          </button>
+          {onAck && (
+            <button className="btn h-7 flex-none text-[11px]" onClick={() => history && onAck(history.key)}>
+              Przyjmuję do wiadomości
+            </button>
+          )}
         </div>
       )}
 

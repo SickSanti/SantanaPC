@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSource } from '../lib/source';
 import { judgeDrivers, judgeRuntimes, VERDICT_TEXT, type DriverInventory, type DriverRow, type DrvVerdict, type RuntimeRow, type WuResult } from '../../shared/drivers';
 
 /*
@@ -15,26 +16,28 @@ export function Drivers({ advanced }: { advanced: boolean }) {
   const [wu, setWu] = useState<WuResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [wuBusy, setWuBusy] = useState(false);
+  const src = useSource();
+  const ro = src.readOnly;
 
   const scanWu = useCallback(async (force: boolean) => {
     setWuBusy(true);
     try {
-      setWu(await window.santana.driversWu(force));
+      setWu(await src.driversWu(force));
     } finally {
       setWuBusy(false);
     }
-  }, []);
+  }, [src]);
   const scan = useCallback(
     async (force: boolean) => {
       setBusy(true);
       void scanWu(force);
       try {
-        setInv(await window.santana.driversScan());
+        setInv(await src.driversScan());
       } finally {
         setBusy(false);
       }
     },
-    [scanWu],
+    [scanWu, src],
   );
   useEffect(() => {
     void scan(false);
@@ -55,9 +58,11 @@ export function Drivers({ advanced }: { advanced: boolean }) {
           Sprawdza zainstalowane sterowniki, urządzenia z problemem i to, co czeka w Windows Update. <b className="font-medium text-[var(--text)]">SantanaPC niczego nie instaluje</b> —
           pokazuje, co warto zaktualizować i skąd to pobrać. Zasada: nie aktualizuj „na zapas” czegoś, co działa — wyjątkiem jest karta graficzna i BIOS.
         </div>
-        <button className="btn flex-none" onClick={() => void scan(true)} disabled={busy || wuBusy}>
-          {busy || wuBusy ? 'Sprawdzam…' : 'Skanuj ponownie'}
-        </button>
+        {!ro && (
+          <button className="btn flex-none" onClick={() => void scan(true)} disabled={busy || wuBusy}>
+            {busy || wuBusy ? 'Sprawdzam…' : 'Skanuj ponownie'}
+          </button>
+        )}
       </div>
 
       {report && (
@@ -74,9 +79,11 @@ export function Drivers({ advanced }: { advanced: boolean }) {
         <section className="panel" style={severe ? { borderColor: 'rgb(255 59 79 / 0.4)' } : undefined}>
           <div className="flex items-center justify-between px-4 pt-3 pb-2">
             <span className="label">Urządzenia z problemem</span>
-            <button className="btn btn-ghost h-6 px-2 text-[11px]" onClick={() => window.santana.driversOpen('devmgmt')}>
-              Menedżer urządzeń
-            </button>
+            {!ro && (
+              <button className="btn btn-ghost h-6 px-2 text-[11px]" onClick={() => window.santana.driversOpen('devmgmt')}>
+                Menedżer urządzeń
+              </button>
+            )}
           </div>
           {report.problems.map((p, i) => (
             <div key={`${p.name}-${i}`} className="flex items-start gap-3 border-t border-[var(--line)] px-4 py-2.5 text-[12px]">
@@ -91,7 +98,7 @@ export function Drivers({ advanced }: { advanced: boolean }) {
         </section>
       )}
 
-      <WindowsUpdate wu={wu} busy={wuBusy} onRetry={() => void scanWu(true)} />
+      <WindowsUpdate wu={wu} busy={wuBusy} onRetry={() => void scanWu(true)} readOnly={ro} />
 
       {inv?.ok && <Libraries rows={judgeRuntimes(inv.runtimes)} />}
 
@@ -179,23 +186,27 @@ function Libraries({ rows }: { rows: RuntimeRow[] }) {
   );
 }
 
-function WindowsUpdate({ wu, busy, onRetry }: { wu: WuResult | null; busy: boolean; onRetry: () => void }) {
+function WindowsUpdate({ wu, busy, onRetry, readOnly }: { wu: WuResult | null; busy: boolean; onRetry: () => void; readOnly: boolean }) {
   return (
     <section className="panel">
       <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-2">
         <span className="label">Windows Update — sterowniki do zainstalowania</span>
-        <button className="btn btn-ghost h-6 px-2 text-[11px]" onClick={() => window.santana.driversOpen('wu-optional')}>
-          Otwórz aktualizacje opcjonalne ↗
-        </button>
+        {!readOnly && (
+          <button className="btn btn-ghost h-6 px-2 text-[11px]" onClick={() => window.santana.driversOpen('wu-optional')}>
+            Otwórz aktualizacje opcjonalne ↗
+          </button>
+        )}
       </div>
       {busy && !wu ? (
         <div className="px-4 pb-3 text-[12px] text-[var(--text-3)]">Pytam Windows Update (zwykle 10–60 s)…</div>
       ) : !wu ? null : !wu.ok ? (
         <div className="flex items-center gap-3 px-4 pb-3 text-[12px] text-[var(--warn)]">
           <span className="flex-1">{wu.error}</span>
-          <button className="btn btn-ghost h-6 px-2 text-[11px]" onClick={onRetry} disabled={busy}>
-            Spróbuj ponownie
-          </button>
+          {!readOnly && (
+            <button className="btn btn-ghost h-6 px-2 text-[11px]" onClick={onRetry} disabled={busy}>
+              Spróbuj ponownie
+            </button>
+          )}
         </div>
       ) : wu.items.length === 0 ? (
         <div className="px-4 pb-3 text-[12px] text-[var(--text-3)]">Windows Update nie ma dla tego komputera żadnych sterowników do zainstalowania.{busy && ' Odświeżam…'}</div>

@@ -20,6 +20,7 @@ import { StressTest } from './stress';
 import { temperatureIcon, tierFor } from './tray-icon';
 import { Updater } from './updater';
 import { registerDrivers } from './drivers';
+import { registerPackage } from './package';
 import type { Metrics } from '../shared/metrics';
 import type { TrayTemp } from '../shared/types';
 
@@ -32,7 +33,10 @@ import type { TrayTemp } from '../shared/types';
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => showWindow());
+  // Drugie uruchomienie (np. dwuklik pliku .santanapc, gdy SantanaPC już działa) → paczka do podglądu albo pokaż okno.
+  app.on('second-instance', (_e, argv) => {
+    if (!pkgApi?.openFromArgv(argv)) showWindow();
+  });
   app.setAppUserModelId('pl.santanapc.app');
   app.whenReady().then(start);
 }
@@ -48,6 +52,7 @@ let disks: Disk[] | null = null;
 let fans: FanManager | null = null;
 let notifier: Notifier | null = null;
 let updater: Updater | null = null;
+let pkgApi: { openFromArgv: (argv: string[]) => boolean } | null = null;
 const stress = new StressTest((s) => win?.webContents.send('stress:state', s));
 let trayKey = '';
 let trayTip = '';
@@ -91,6 +96,11 @@ function createWindow() {
   win.on('minimize', () => stress.stop('Przerwano: okno zostało zminimalizowane.'));
   // Wylogowanie / wyłączenie Windows: before-quit się wtedy nie wywołuje — oznaczamy czysty koniec tutaj.
   win.on('session-end', () => recorder?.markClean());
+
+  // Upuszczony plik nie może przełączyć okna na file:// (paczki .santanapc obsługuje interfejs).
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!process.env.VITE_DEV_SERVER_URL || !url.startsWith(process.env.VITE_DEV_SERVER_URL)) e.preventDefault();
+  });
 
   const dev = process.env.VITE_DEV_SERVER_URL;
   if (dev) win.loadURL(dev);
@@ -326,6 +336,18 @@ function start() {
   ipcMain.handle('snapshots:delete', (_e, id: unknown) => {
     if (typeof id === 'string') snapshots.remove(id);
   });
+  pkgApi = registerPackage({
+    win: () => win,
+    showWindow,
+    sidecar,
+    diag,
+    audit: () => runAudit(sidecar),
+    incidents: () => incidents,
+    snapshots,
+    smart,
+    disks: () => disks,
+  });
+  pkgApi.openFromArgv(process.argv);
   registerSetup({
     sidecar,
     restartSidecar: () => {

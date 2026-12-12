@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { VERDICT_LABEL, type AuditItem, type AuditReport, type Verdict } from '../../shared/audit';
+import { useSource } from '../lib/source';
 
 /*
   „Sprawdź konfigurację” — tylko odczyt. Jedyna akcja (włączenie małych zrzutów pamięci) wymaga wyraźnego potwierdzenia.
@@ -12,11 +13,12 @@ export function Audit({ isAdmin }: { isAdmin: boolean }) {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const src = useSource();
 
   const run = async () => {
     setBusy(true);
     try {
-      setReport(await window.santana.auditRun());
+      setReport(await src.auditRun());
     } finally {
       setBusy(false);
     }
@@ -42,9 +44,11 @@ export function Audit({ isAdmin }: { isAdmin: boolean }) {
           Najczęstsze błędy w ustawieniach komputera: pamięć bez XMP, monitor na 60 Hz, wyłączone zrzuty pamięci i inne. Ten ekran niczego nie zmienia — pokazuje, co i gdzie
           poprawić.
         </div>
-        <button className="btn flex-none" onClick={run} disabled={busy}>
-          {busy ? 'Sprawdzam…' : 'Sprawdź ponownie'}
-        </button>
+        {!src.readOnly && (
+          <button className="btn flex-none" onClick={run} disabled={busy}>
+            {busy ? 'Sprawdzam…' : 'Sprawdź ponownie'}
+          </button>
+        )}
       </div>
 
       {report && (
@@ -60,7 +64,7 @@ export function Audit({ isAdmin }: { isAdmin: boolean }) {
           key={item.id}
           item={item}
           action={
-            item.action === 'enableDumps' ? (
+            item.action === 'enableDumps' && !src.readOnly ? (
               <div className="flex flex-col items-end gap-1.5">
                 {!confirm ? (
                   <button className="btn h-7 text-[11px]" onClick={() => setConfirm(true)} disabled={!isAdmin} title={isAdmin ? '' : 'Wymaga uprawnień administratora (tryb Pełny).'}>

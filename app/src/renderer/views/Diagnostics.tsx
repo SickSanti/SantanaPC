@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { bugcheckInfo } from '../../shared/bugchecks';
 import type { CdbInfo, DayCell, DiagCategory, DiagReport, DumpsResult, Finding, Sev, TimelineItem } from '../../shared/diag';
 import type { DumpAnalysis, DumpFile } from '../../shared/protocol';
+import { useSource } from '../lib/source';
 
 /*
   Diagnostyka: wnioski → kalendarz stabilności → awarie → zrzuty pamięci (poziom 1 i 2) → oś czasu.
@@ -25,15 +26,17 @@ export function Diagnostics({ advanced, isAdmin, onOpenIncident }: { advanced: b
   const [report, setReport] = useState<DiagReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const [exp, setExp] = useState<{ busy: boolean; msg: string | null; ok: boolean }>({ busy: false, msg: null, ok: true });
+  const src = useSource();
 
   const scan = useCallback(async () => {
     setLoading(true);
     try {
-      setReport(await window.santana.diagScan(180));
+      setReport(await src.diagScan(180));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [src]);
   useEffect(() => {
     void scan();
   }, [scan]);
@@ -43,19 +46,44 @@ export function Diagnostics({ advanced, isAdmin, onOpenIncident }: { advanced: b
     setCopied(`Skopiowano raport (${n.toLocaleString('pl-PL')} znaków). Wklej go np. na forum — bez nazwy komputera, użytkownika i numerów seryjnych.`);
     setTimeout(() => setCopied(null), 6000);
   };
+  const exportPkg = async () => {
+    setExp({ busy: true, msg: 'Zbieram dane i anonimizuję (do kilkunastu sekund)…', ok: true });
+    const r = await window.santana.packageExport();
+    if (r.ok)
+      setExp({
+        busy: false,
+        ok: true,
+        msg: `Zapisano: ${r.path} (${r.sizeKB.toLocaleString('pl-PL')} KB).${r.notes.length ? ` Uwagi: ${r.notes.join(' ')}` : ''}`,
+      });
+    else setExp({ busy: false, ok: r.canceled ?? false, msg: r.canceled ? null : r.error });
+  };
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        <button className="btn" onClick={copy} disabled={!report}>
-          Kopiuj zanonimizowany raport
-        </button>
-        <button className="btn btn-ghost" onClick={scan} disabled={loading}>
-          {loading ? 'Analizuję dzienniki…' : 'Skanuj ponownie'}
-        </button>
+        {!src.readOnly && (
+          <>
+            <button className="btn" onClick={copy} disabled={!report}>
+              Kopiuj zanonimizowany raport
+            </button>
+            <button className="btn" onClick={exportPkg} disabled={!report || exp.busy}>
+              {exp.busy ? 'Eksportuję…' : 'Eksportuj paczkę .santanapc'}
+            </button>
+            <button className="btn btn-ghost" onClick={scan} disabled={loading}>
+              {loading ? 'Analizuję dzienniki…' : 'Skanuj ponownie'}
+            </button>
+          </>
+        )}
         {report && <span className="num ml-auto text-[11px] text-[var(--text-3)]">ostatnie {report.days} dni · {dt(report.generatedAt)}</span>}
       </div>
+      {!src.readOnly && (
+        <div className="px-1 text-[11px] leading-relaxed text-[var(--text-3)]">
+          Paczka .santanapc to plik dla znajomego, który pomaga ci szukać przyczyny awarii: Stabilność, zrzuty pamięci, zapisy Czarnej skrzynki (z listą procesów), SMART, Konfiguracja,
+          Migawki i Sterowniki. Bez nazwy komputera, użytkownika, numerów seryjnych, adresów IP i MAC. Znajomy otworzy ją w SantanaPC w trybie podglądu.
+        </div>
+      )}
       {copied && <div className="panel px-4 py-2.5 text-[12px] text-[var(--text-2)]">{copied}</div>}
+      {exp.msg && <div className={`panel px-4 py-2.5 text-[12px] ${exp.ok ? 'text-[var(--text-2)]' : 'text-[var(--warn)]'}`}>{exp.msg}</div>}
 
       {!report ? (
         <div className="panel px-5 py-6 text-[13px] text-[var(--text-2)]">Czytam dzienniki Windows z ostatnich 180 dni…</div>
@@ -64,7 +92,7 @@ export function Diagnostics({ advanced, isAdmin, onOpenIncident }: { advanced: b
           <Findings findings={report.findings} />
           <Calendar cells={report.perDay} />
           <Crashes report={report} onOpenIncident={onOpenIncident} />
-          <Dumps isAdmin={isAdmin} advanced={advanced} report={report} onChanged={scan} />
+          <Dumps isAdmin={isAdmin || src.readOnly} advanced={advanced} report={report} onChanged={scan} />
           <Timeline items={report.timeline} />
         </>
       )}
@@ -255,14 +283,15 @@ function Dumps({ isAdmin, advanced, report, onChanged }: { isAdmin: boolean; adv
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const src = useSource();
 
   const load = useCallback(async () => {
-    setRes(await window.santana.diagDumps());
-  }, []);
+    setRes(await src.diagDumps());
+  }, [src]);
   useEffect(() => {
     if (isAdmin) void load();
-    void window.santana.diagCdb().then(setCdb);
-  }, [isAdmin, load]);
+    void src.diagCdb().then(setCdb);
+  }, [isAdmin, load, src]);
 
   const analyze = async (d: DumpFile) => {
     setBusy(d.path);
@@ -285,7 +314,7 @@ function Dumps({ isAdmin, advanced, report, onChanged }: { isAdmin: boolean; adv
         <span className="flex items-center gap-2 text-[11px] text-[var(--text-2)]">
           <span className={`dot ${cfg.ok ? 'ok' : 'warn'}`} />
           Zapisywanie: {cfg.label}
-          {!cfg.ok && isAdmin && (
+          {!cfg.ok && isAdmin && !src.readOnly && (
             <button className="btn h-6 px-2 text-[11px]" onClick={enable}>
               Włącz małe zrzuty pamięci
             </button>
@@ -331,6 +360,8 @@ function Dumps({ isAdmin, advanced, report, onChanged }: { isAdmin: boolean; adv
                   <button className="btn btn-ghost h-7 text-[11px]" onClick={() => setOpen(open === d.path ? null : d.path)}>
                     {open === d.path ? 'Zwiń' : 'Wynik analizy'}
                   </button>
+                ) : src.readOnly ? (
+                  <span className="text-[11px] text-[var(--text-3)]">bez analizy poziomu 2</span>
                 ) : (
                   <button className="btn h-7 text-[11px]" disabled={!!busy || !cdb?.path} onClick={() => analyze(d)} title={cdb?.path ? 'Analiza debuggerem Microsoft (cdb !analyze -v)' : 'Brak WinDbg'}>
                     {busy === d.path ? 'Analizuję… (do 1 min)' : 'Analizuj (poziom 2)'}
@@ -344,7 +375,7 @@ function Dumps({ isAdmin, advanced, report, onChanged }: { isAdmin: boolean; adv
           );
         })
       )}
-      {isAdmin && !cdb?.path && cdb && <InstallWinDbg onDone={setCdb} />}
+      {isAdmin && !src.readOnly && !cdb?.path && cdb && <InstallWinDbg onDone={setCdb} />}
       {cdb?.path && advanced && <div className="num border-t border-[var(--line)] px-4 py-2 text-[10px] text-[var(--text-3)]">symbole: {cdb.symbolCache}</div>}
     </section>
   );

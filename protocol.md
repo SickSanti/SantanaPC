@@ -117,3 +117,11 @@ ReBAR: NVML `nvmlDeviceGetBAR1MemoryInfo` (256 MB = wyłączony). Bez administra
 - **4** (etap 4): wentylatory: `fans`, `calibration`, `fanEvent`, komendy `fan*`.
 - **5** (etap 6): `snapshot.top`, `Disk.key`, komenda `auditProbe` → `auditInfo`.
 - **6** (etap 7): `snapshot.running`, komendy `watch` i `listProcesses` → `processes`.
+
+## Format `.santanapc` (od aplikacji 1.1.0, nie zmienia protokołu sidecara — dalej v6)
+Plik dla znajomego, który pomaga szukać przyczyny awarii. Gzip (poziom 9) z JSON-em w UTF-8, nazwa `santana-RRRR-MM-DD-GGmm.santanapc`.
+- Nagłówek: `format: "santanapc"`, `schemaVersion: 1`, `appVersion`, `exportedAt` (ms). Typy: `app/src/shared/package.ts` (`SantanaPackage`, `validatePackage`).
+- Sekcje: `hardware` (SystemInfo + monitory z Hz, tryb, administrator), `stability` (`report` = DiagReport za 180 dni, `dumps` = zrzuty i analizy poziomu 1 i 2), `recorder.incidents` (pełne incydenty Czarnej skrzynki z top procesami), `disks` (`disks` + historia `smart`), `audit`, `snapshots`, `drivers` (`inventory`, `wu` tylko z pamięci podręcznej — eksport nie czeka na Windows Update), `notes` (czego brakuje w paczce i dlaczego).
+- Anonimizacja: jeden `Sanitizer` (`shared/sanitize.ts`, kontekst z `main/local-identity.ts`) przechodzi po całym obiekcie (wartości i klucze): nazwa komputera → `<PC>`, login i `C:\Users\<login>` → `<USER>`, IP i MAC tego komputera oraz każdy MAC → `<IP>`/`<MAC>`, numery seryjne w identyfikatorach urządzeń → `<ID>`, `Disk.key` → `dysk-N`, GUID-y → `{GUID-N}` (spójnie). Ogólnego wzorca IPv4 celowo nie ma (wersje sterowników wyglądają jak adresy). Po serializacji `findLeaks` sprawdza wynik jeszcze raz; jeśli coś znajdzie, plik nie powstaje.
+- Odczyt (`main/package.ts`): rozszerzenie, rozmiar ≤ 25 MB, nagłówek gzip, rozpakowanie ≤ 150 MB, JSON, `validatePackage` (nowszy `schemaVersion` → prośba o aktualizację). Komunikaty po polsku.
+- Podgląd: tylko okno (React `SourceContext` → `previewSource`). Proces główny, sidecar, wentylatory, profile automatyczne, ikona w zasobniku, Czarna skrzynka i historia SMART tego komputera działają dalej bez zmian. Otwieranie: przycisk w menu, przeciągnięcie na okno (`webUtils.getPathForFile`), dwuklik (NSIS `fileAssociations`, argument startowy albo `second-instance`).

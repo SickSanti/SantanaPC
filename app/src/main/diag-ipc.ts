@@ -9,6 +9,7 @@ import { buildTextReport } from '../shared/report';
 import { cdbInfo, collectEvents, dumpConfig, lastEventBefore, systemInfo } from './diagnostics';
 import type { IncidentStore } from './incidents';
 import type { SidecarManager } from './sidecar';
+import { localSanitizer } from './local-identity';
 
 /*
   IPC diagnostyki. Dzienniki czyta proces główny (bez administratora), zrzuty — sidecar (administrator).
@@ -51,7 +52,7 @@ export function registerDiagnostics(opts: { userData: string; sidecar: SidecarMa
     return scanning;
   });
 
-  ipcMain.handle('diag:dumps', async (): Promise<DumpsResult> => {
+  async function listDumps(): Promise<DumpsResult> {
     if (!sidecar.getStatus().hello?.isAdmin) return { dumps: [], error: 'Zrzuty pamięci są chronione — potrzebne uprawnienia administratora.', analyses: {} };
     const wait = sidecar.waitFor('dumps', () => true, 20_000);
     if (!sidecar.send({ cmd: 'listDumps' })) return { dumps: [], error: 'Czujniki nie działają.', analyses: {} };
@@ -62,7 +63,8 @@ export function registerDiagnostics(opts: { userData: string; sidecar: SidecarMa
     const valid: Record<string, DumpAnalysis> = {};
     for (const d of res.dumps) if (analyses[d.path] && analyses[d.path].modified === d.modified) valid[d.path] = analyses[d.path];
     return { dumps: res.dumps, error: res.error, analyses: valid };
-  });
+  }
+  ipcMain.handle('diag:dumps', () => listDumps());
 
   ipcMain.handle('diag:cdb', () => cdbInfo(userData));
 
@@ -135,13 +137,17 @@ export function registerDiagnostics(opts: { userData: string; sidecar: SidecarMa
 
   ipcMain.handle('diag:copy-report', async () => {
     const report = lastReport ?? (await scan(180));
-    const text = buildTextReport(report, opts.disks(), lastDumps, analyses);
+    const text = buildTextReport(report, opts.disks(), lastDumps, analyses, localSanitizer((opts.disks() ?? []).map((d) => d.key ?? '')));
     clipboard.writeText(text);
     return text.length;
   });
 
   /** Skan dziennika dla innych modułów (migawki). Nie nadpisuje raportu pokazanego w zakładce Diagnostyka. */
   return {
+    /** Raport pokazany w Stabilności (albo świeży skan 180 dni) — do paczki .santanapc. */
+    report: async (): Promise<DiagReport> => lastReport ?? (await (scanning ??= scan(180).finally(() => (scanning = null)))),
+    /** Zrzuty z analizami (wymaga administratora; inaczej wynik z błędem). */
+    dumps: listDumps,
     scanQuiet: async (days: number): Promise<DiagReport> => {
       const [events, system, cfg] = await Promise.all([collectEvents(days), systemInfo(), dumpConfig()]);
       const cands = crashCandidates(events);

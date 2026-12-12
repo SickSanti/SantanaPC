@@ -2,6 +2,7 @@ import { bugcheckInfo } from './bugchecks';
 import type { DiagReport } from './diag';
 import { judgeDisk, HEALTH_LABEL } from './disks';
 import type { Disk, DumpAnalysis, DumpFile } from './protocol';
+import { genericSanitizer, type Sanitizer } from './sanitize';
 
 /*
   Zanonimizowany raport tekstowy (Markdown) — do wklejenia na forum / wysłania znajomemu.
@@ -10,14 +11,12 @@ import type { Disk, DumpAnalysis, DumpFile } from './protocol';
 
 const dt = (t: number | null | undefined) => (t ? new Date(t).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
-export function anonymize(s: string): string {
-  return s
-    .replace(/([A-Z]:\\Users\\)[^\\\s"']+/gi, '$1<użytkownik>')
-    .replace(/^.*Machine Name:.*$/gim, '')
-    .replace(/(\\\\)[A-Z0-9-]{2,}(\\)/gi, '$1<komputer>$2');
+/** Ten sam filtr co paczka .santanapc (shared/sanitize.ts). Bez kontekstu: tylko reguły ogólne. */
+export function anonymize(s: string, san: Sanitizer = genericSanitizer()): string {
+  return san.text(s);
 }
 
-export function buildTextReport(r: DiagReport, disks: Disk[] | null, dumps: DumpFile[], analyses: Record<string, DumpAnalysis>): string {
+export function buildTextReport(r: DiagReport, disks: Disk[] | null, dumps: DumpFile[], analyses: Record<string, DumpAnalysis>, san?: Sanitizer): string {
   const L: string[] = [];
   const s = r.system;
   L.push(`# Raport stabilności — SantanaPC`);
@@ -89,5 +88,5 @@ export function buildTextReport(r: DiagReport, disks: Disk[] | null, dumps: Dump
   }
   L.push('');
   L.push('_Raport nie zawiera nazwy komputera, nazwy użytkownika ani numerów seryjnych._');
-  return anonymize(L.join('\n'));
+  return anonymize(L.join('\n'), san);
 }

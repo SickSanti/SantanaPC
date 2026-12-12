@@ -8,7 +8,7 @@ const MODES: { id: Mode; label: string; hint: string }[] = [
 ];
 
 /** Pasek tytułu: logo, przełącznik trybu, status. Po prawej zostaje miejsce na przyciski okna Windows. */
-export function TitleBar({ status, mode, onMode }: { status: SidecarStatus | null; mode: Mode; onMode: (m: Mode) => void }) {
+export function TitleBar({ status, mode, onMode, locked = false }: { status: SidecarStatus | null; mode: Mode; onMode: (m: Mode) => void; locked?: boolean }) {
   const hello = status?.hello;
   const activeAc = hello?.antiCheat.filter((a) => a.running) ?? [];
   const acNames = [...new Set(activeAc.map((a) => a.product))];
@@ -20,7 +20,7 @@ export function TitleBar({ status, mode, onMode }: { status: SidecarStatus | nul
         <span className="num text-[11px] text-[var(--accent)]">PC</span>
       </div>
 
-      <div className="seg no-drag ml-3">
+      <div className={`seg no-drag ml-3 ${locked ? 'pointer-events-none opacity-40' : ''}`} title={locked ? 'Tryb czujników tego komputera — niedostępny w podglądzie paczki' : undefined}>
         {MODES.map((m) => (
           <button key={m.id} onClick={() => onMode(m.id)} title={m.hint} className={`seg-item ${mode === m.id ? 'seg-on' : ''}`}>
             {mode === m.id && <motion.span layoutId="mode-pill" className="seg-pill" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}

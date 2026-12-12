@@ -19,6 +19,9 @@ import type { SmartDiskHistory } from '../shared/smart';
 import { Audit } from './views/Audit';
 import { Snapshots } from './views/Snapshots';
 import { Drivers } from './views/Drivers';
+import { PreviewBar, PreviewBoundary } from './components/PreviewBar';
+import { liveSource, previewSource, SourceContext } from './lib/source';
+import type { OpenedPackage, OpenResult } from '../shared/package';
 import { SettingsView } from './views/SettingsView';
 import type { FanState } from '../shared/fans';
 
@@ -62,6 +65,9 @@ const GROUPS: { id: string; label: string; items: NavItem[] }[] = [
 
 const COLLAPSED_KEY = 'santana.nav.collapsed';
 
+/** Zakładki pokazujące ten komputer na żywo — w podglądzie paczki niedostępne. */
+const LIVE_ONLY = new Set<View>(['dashboard', 'sensors', 'fans', 'settings']);
+
 const TITLES: Record<View, [string, string]> = {
   dashboard: ['Pulpit', 'Na żywo'],
   sensors: ['Czujniki', 'Wszystkie odczyty'],
@@ -87,6 +93,70 @@ export function App() {
   const [view, setView] = useState<View>('dashboard');
   const [raw, setRaw] = useState(false);
   const [focusIncident, setFocusIncident] = useState<string | null>(null);
+
+  // ---------- podgląd paczki .santanapc (tylko okno; proces główny i sidecar bez zmian) ----------
+  const [preview, setPreview] = useState<OpenedPackage | null>(null);
+  const [openMsg, setOpenMsg] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const source = useMemo(() => (preview ? previewSource(preview) : liveSource), [preview]);
+  const handleOpen = (r: OpenResult | null) => {
+    if (!r) return;
+    if (r.ok) {
+      setPreview({ fileName: r.fileName, pkg: r.pkg });
+      setOpenMsg(null);
+      setFocusIncident(null);
+      setView('diag');
+    } else if (r.error) setOpenMsg(r.error);
+  };
+  useEffect(() => {
+    void window.santana.packagePending().then(handleOpen);
+    return window.santana.onPackageOpened(handleOpen);
+  }, []);
+  // Upuszczenie pliku na okno: bez tego Chromium próbowałby go otworzyć jak stronę.
+  useEffect(() => {
+    let depth = 0;
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+    const over = (e: DragEvent) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = hasFiles(e) ? 'copy' : 'none';
+    };
+    const enter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth++;
+      setDragging(true);
+    };
+    const leave = () => {
+      depth = Math.max(0, depth - 1);
+      if (!depth) setDragging(false);
+    };
+    const drop = (e: DragEvent) => {
+      e.preventDefault();
+      depth = 0;
+      setDragging(false);
+      const f = e.dataTransfer?.files?.[0];
+      if (!f) return;
+      if (!f.name.toLowerCase().endsWith('.santanapc')) {
+        setOpenMsg('Upuść plik z rozszerzeniem .santanapc (paczka diagnostyczna SantanaPC).');
+        return;
+      }
+      const p = window.santana.pathForFile(f);
+      if (p) void window.santana.packageOpenPath(p).then(handleOpen);
+    };
+    window.addEventListener('dragover', over);
+    window.addEventListener('dragenter', enter);
+    window.addEventListener('dragleave', leave);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('dragenter', enter);
+      window.removeEventListener('dragleave', leave);
+      window.removeEventListener('drop', drop);
+    };
+  }, []);
+  const closePreview = () => {
+    setPreview(null);
+    setFocusIncident(null);
+  };
 
   const [collapsed, setCollapsed] = useState<Set<string>>(() => {
     try {
@@ -160,7 +230,14 @@ export function App() {
   const grown = new Set(smart.filter((h) => h.increases.some((i) => !i.acked)).map((h) => h.key));
   const badDisks = (disks ?? []).filter((d) => judgeDisk(d).health === 'bad' || (d.key && grown.has(d.key))).length;
   const activeAlerts = alerts.filter((a) => a.active).length;
-  const badgeFor = (id: View) => (id === 'disks' ? badDisks : id === 'dashboard' ? activeAlerts : 0);
+  const pvGrown = new Set((preview?.pkg.disks.smart ?? []).filter((h) => h.increases.some((i) => !i.acked)).map((h) => h.key));
+  const pvBadDisks = (preview?.pkg.disks.disks ?? []).filter((d) => judgeDisk(d).health === 'bad' || (d.key && pvGrown.has(d.key))).length;
+  const badgeFor = (id: View) => (preview ? (id === 'disks' ? pvBadDisks : 0) : id === 'disks' ? badDisks : id === 'dashboard' ? activeAlerts : 0);
+  const pickView = (id: View) => {
+    if (preview && LIVE_ONLY.has(id)) return;
+    setView(id);
+  };
+  const shownView: View = preview && LIVE_ONLY.has(view) ? 'diag' : view;
 
   const openIncident = (id: string) => {
     setFocusIncident(id);
@@ -169,9 +246,18 @@ export function App() {
   };
 
   return (
+    <SourceContext.Provider value={source}>
     <div className="relative flex h-full flex-col">
       <div className="grid-bg pointer-events-none absolute inset-x-0 top-0 h-[420px]" />
-      <TitleBar status={status} mode={settings?.mode ?? 'full'} onMode={setMode} />
+      <TitleBar status={status} mode={settings?.mode ?? 'full'} onMode={setMode} locked={!!preview} />
+      {preview && <PreviewBar opened={preview} onClose={closePreview} />}
+      {dragging && (
+        <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-[rgb(8_9_11/0.78)]">
+          <div className="panel px-8 py-6 text-center text-[14px]" style={{ borderColor: 'var(--accent)' }}>
+            Upuść plik <b>.santanapc</b>, żeby otworzyć raport znajomego w trybie podglądu
+          </div>
+        </div>
+      )}
       <AnimatePresence>
         {settings && !settings.welcomed && (
           <Welcome
@@ -195,13 +281,25 @@ export function App() {
                   {shut && sum > 0 && <span className="num text-[var(--crit)]">{sum}</span>}
                   <span className="text-[9px]">{shut ? '▸' : '▾'}</span>
                 </button>
-                {!shut && g.items.map((n) => <NavButton key={n.id} n={n} on={view === n.id} badge={badgeFor(n.id)} onClick={() => setView(n.id)} />)}
+                {!shut &&
+                  g.items.map((n) => (
+                    <NavButton key={n.id} n={n} on={shownView === n.id} badge={badgeFor(n.id)} disabled={!!preview && LIVE_ONLY.has(n.id)} onClick={() => pickView(n.id)} />
+                  ))}
               </div>
             );
           })}
 
           <div className="mt-auto">
-            <NavButton n={{ id: 'settings', label: 'Ustawienia' }} on={view === 'settings'} badge={0} onClick={() => setView('settings')} />
+            <NavButton n={{ id: 'settings', label: 'Ustawienia' }} on={shownView === 'settings'} badge={0} disabled={!!preview} onClick={() => pickView('settings')} />
+            {preview ? (
+              <button className="btn mt-2 h-7 w-full text-[11px]" onClick={closePreview}>
+                Zamknij podgląd
+              </button>
+            ) : (
+              <button className="btn btn-ghost mt-2 h-7 w-full text-[11px]" onClick={() => void window.santana.packageOpenDialog().then(handleOpen)} title="Raport od znajomego — albo przeciągnij plik na okno">
+                Otwórz .santanapc
+              </button>
+            )}
           </div>
           <div className="mt-2 flex flex-col gap-2 border-t border-[var(--line)] px-2 pt-3">
             <button className="flex items-center justify-between gap-2 text-[12px] text-[var(--text-2)]" onClick={() => setAdvanced(!advanced)}>
@@ -209,7 +307,7 @@ export function App() {
               <span className="switch" data-on={advanced} />
             </button>
             <span className="text-[10px] leading-snug text-[var(--text-3)]">{advanced ? 'Surowe wartości, SMART, wszystkie kolumny.' : 'Widok uproszczony.'}</span>
-            {info?.installed ? (
+            {preview ? null : info?.installed ? (
               <>
                 <button className="mt-1 flex items-center justify-between gap-2 text-[12px] text-[var(--text-2)]" onClick={toggleAutostart}>
                   Start z Windows
@@ -230,8 +328,17 @@ export function App() {
         </nav>
 
         <main className="scroll relative min-h-0 flex-1 overflow-y-auto pr-6 pb-6">
-          {status && <Notices status={status} />}
-          {view !== 'fans' && fanSt && fanSt.profile !== 'bios' && fanSt.conflicts.length > 0 && (
+          {openMsg && (
+            <div className="panel mt-3 flex items-center gap-2.5 px-4 py-2.5 text-[12px] text-[var(--warn)]" style={{ borderColor: 'rgb(245 182 74 / 0.35)' }}>
+              <span className="dot warn" />
+              <span className="flex-1">Nie udało się otworzyć paczki: {openMsg}</span>
+              <button className="btn btn-ghost h-6 px-2 text-[11px]" onClick={() => setOpenMsg(null)}>
+                OK
+              </button>
+            </div>
+          )}
+          {status && !preview && <Notices status={status} />}
+          {!preview && view !== 'fans' && fanSt && fanSt.profile !== 'bios' && fanSt.conflicts.length > 0 && (
             <div className="panel mt-3 flex items-center gap-2.5 px-4 py-2 text-[12px] text-[var(--text-2)]" style={{ borderColor: 'rgb(245 182 74 / 0.35)' }}>
               <span className="dot warn" />
               <span className="flex-1">
@@ -243,7 +350,7 @@ export function App() {
             </div>
           )}
           <AnimatePresence>
-            {newIncident && (
+            {newIncident && !preview && (
               <motion.div
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -268,35 +375,41 @@ export function App() {
 
           <div className="flex items-end justify-between pt-5 pb-4">
             <div>
-              <div className="label">{TITLES[view][1]}</div>
-              <h1 className="pt-1 text-[22px] font-semibold tracking-tight">{TITLES[view][0]}</h1>
+              <div className="label">{preview ? `Raport znajomego · ${TITLES[shownView][1]}` : TITLES[shownView][1]}</div>
+              <h1 className="pt-1 text-[22px] font-semibold tracking-tight">{TITLES[shownView][0]}</h1>
             </div>
-            {view === 'sensors' && (
+            {shownView === 'sensors' && (
               <button onClick={() => setRaw((v) => !v)} className={`btn ${raw ? '' : 'btn-ghost'}`}>
                 {raw ? 'Widok prosty' : 'Wszystkie czujniki'}
               </button>
             )}
           </div>
 
-          {view === 'fans' ? (
+          <PreviewBoundary resetKey={`${preview ? `${preview.fileName}:${preview.pkg.exportedAt}` : 'live'}:${shownView}`}>
+          <div key={preview ? `${preview.fileName}:${preview.pkg.exportedAt}` : 'live'} className="contents">
+          {shownView === 'fans' ? (
             <Fans />
-          ) : view === 'audit' ? (
+          ) : shownView === 'audit' ? (
             <Audit isAdmin={!!status?.hello?.isAdmin} />
-          ) : view === 'drivers' ? (
+          ) : shownView === 'drivers' ? (
             <Drivers advanced={advanced} />
-          ) : view === 'snapshots' ? (
+          ) : shownView === 'snapshots' ? (
             <Snapshots />
-          ) : view === 'settings' ? (
+          ) : shownView === 'settings' ? (
             <SettingsView settings={settings} onSettings={setSettings} />
-          ) : view === 'diag' ? (
-            <Diagnostics advanced={advanced} isAdmin={!!status?.hello?.isAdmin} onOpenIncident={openIncident} />
-          ) : view === 'recorder' ? (
+          ) : shownView === 'diag' ? (
+            <Diagnostics advanced={advanced} isAdmin={preview ? true : !!status?.hello?.isAdmin} onOpenIncident={openIncident} />
+          ) : shownView === 'recorder' ? (
             <Recorder advanced={advanced} focusId={focusIncident} />
-          ) : view === 'disks' ? (
-            <Disks disks={disks} advanced={advanced} isAdmin={!!status?.hello?.isAdmin} smart={smart} onAck={ackSmart} />
+          ) : shownView === 'disks' ? (
+            preview ? (
+              <Disks disks={preview.pkg.disks.disks} advanced={advanced} isAdmin smart={preview.pkg.disks.smart} onAck={() => {}} />
+            ) : (
+              <Disks disks={disks} advanced={advanced} isAdmin={!!status?.hello?.isAdmin} smart={smart} onAck={ackSmart} />
+            )
           ) : !snap ? (
             <Waiting status={status} />
-          ) : view === 'dashboard' ? (
+          ) : shownView === 'dashboard' ? (
             <Dashboard metrics={metrics} history={history} alerts={alerts} disks={disks} advanced={advanced} mode={mode} top={top} onGo={(v) => setView(v)} />
           ) : (
             <motion.div layout className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))' }}>
@@ -307,6 +420,8 @@ export function App() {
               </AnimatePresence>
             </motion.div>
           )}
+          </div>
+          </PreviewBoundary>
         </main>
       </div>
 
@@ -333,14 +448,21 @@ export function App() {
         )}
       </footer>
     </div>
+    </SourceContext.Provider>
   );
 }
 
-function NavButton({ n, on, badge, onClick }: { n: NavItem; on: boolean; badge: number; onClick: () => void }) {
+function NavButton({ n, on, badge, onClick, disabled = false }: { n: NavItem; on: boolean; badge: number; onClick: () => void; disabled?: boolean }) {
   return (
-    <button onClick={onClick} className={`nav-item ${on ? 'nav-on' : ''}`}>
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className={`nav-item ${on ? 'nav-on' : ''} ${disabled ? 'cursor-not-allowed opacity-40' : ''}`}
+      title={disabled ? 'Na żywo — niedostępne w podglądzie paczki' : undefined}
+    >
       {on && <motion.span layoutId="nav-pill" className="nav-pill" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
       <span className="relative flex-1 text-left">{n.label}</span>
+      {disabled && <span className="relative text-[9px] tracking-wide text-[var(--text-3)] uppercase">na żywo</span>}
       {badge > 0 && (
         <span className="num relative flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[rgb(255_59_79/0.16)] px-1 text-[10px] text-[var(--crit)]">{badge}</span>
       )}

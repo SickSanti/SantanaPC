@@ -3,6 +3,7 @@ import type { Incident, IncidentSummary, RecorderData } from '../../shared/types
 import type { TopProc, TopProcesses } from '../../shared/protocol';
 import { gpuReasonList } from '../../shared/throttle';
 import { TimeChart } from '../components/charts';
+import { useSource } from '../lib/source';
 
 /*
   Czarna skrzynka: zapis ostatnich 2 minut przed awarią (albo podgląd na żywo).
@@ -31,12 +32,22 @@ const KEYS: KeyDef[] = [
 ];
 
 export function Recorder({ advanced, focusId }: { advanced: boolean; focusId: string | null }) {
+  const src = useSource();
+  const ro = src.readOnly;
   const [list, setList] = useState<IncidentSummary[]>([]);
-  const [selected, setSelected] = useState<string | null>(focusId ?? 'live');
+  // Podgląd paczki nie ma „na żywo” (to byłby mój komputer) — tylko zapisane incydenty znajomego.
+  const [selected, setSelected] = useState<string | null>(focusId ?? (ro ? null : 'live'));
   const [incident, setIncident] = useState<Incident | null>(null);
   const [live, setLive] = useState<RecorderData | null>(null);
 
-  const reload = useCallback(() => window.santana.listIncidents().then(setList), []);
+  const reload = useCallback(
+    () =>
+      src.listIncidents().then((l) => {
+        setList(l);
+        if (ro) setSelected((cur) => cur ?? l[0]?.id ?? null);
+      }),
+    [src, ro],
+  );
   useEffect(() => {
     void reload();
   }, [reload]);
@@ -45,17 +56,18 @@ export function Recorder({ advanced, focusId }: { advanced: boolean; focusId: st
   }, [focusId]);
 
   useEffect(() => {
-    if (selected === 'live') {
+    if (selected === 'live' && !ro) {
       setIncident(null);
       const tick = () => window.santana.recorderLive().then(setLive);
       void tick();
       const id = setInterval(tick, 2000);
       return () => clearInterval(id);
     }
-    if (selected) void window.santana.getIncident(selected).then(setIncident);
-  }, [selected]);
+    if (selected && selected !== 'live') void src.getIncident(selected).then(setIncident);
+    else setIncident(null);
+  }, [selected, src, ro]);
 
-  const data = selected === 'live' ? live : (incident?.data ?? null);
+  const data = selected === 'live' && !ro ? live : (incident?.data ?? null);
 
   const saveTest = async () => {
     const s = await window.santana.saveTestIncident();
@@ -71,9 +83,13 @@ export function Recorder({ advanced, focusId }: { advanced: boolean; focusId: st
   return (
     <div className="grid gap-3" style={{ gridTemplateColumns: '260px minmax(0, 1fr)' }}>
       <aside className="flex flex-col gap-1.5">
-        <ListItem active={selected === 'live'} onClick={() => setSelected('live')} title="Na żywo" sub="ostatnie 2 minuty, zapis trwa" dot="ok live" />
-        <div className="label px-1 pt-3 pb-1">Awarie</div>
-        {list.length === 0 && <div className="px-1 text-[12px] leading-relaxed text-[var(--text-3)]">Brak zapisanych awarii. Po nieoczekiwanym restarcie albo BSOD pojawi się tu zapis 2 minut przed awarią.</div>}
+        {!ro && <ListItem active={selected === 'live'} onClick={() => setSelected('live')} title="Na żywo" sub="ostatnie 2 minuty, zapis trwa" dot="ok live" />}
+        <div className={`label px-1 pb-1 ${ro ? '' : 'pt-3'}`}>Awarie</div>
+        {list.length === 0 && (
+          <div className="px-1 text-[12px] leading-relaxed text-[var(--text-3)]">
+            {ro ? 'Paczka nie zawiera zapisów Czarnej skrzynki.' : 'Brak zapisanych awarii. Po nieoczekiwanym restarcie albo BSOD pojawi się tu zapis 2 minut przed awarią.'}
+          </div>
+        )}
         {list.map((i) => (
           <ListItem
             key={i.id}
@@ -84,7 +100,7 @@ export function Recorder({ advanced, focusId }: { advanced: boolean; focusId: st
             dot={i.kind === 'test' ? '' : 'crit'}
           />
         ))}
-        {advanced && (
+        {advanced && !ro && (
           <button className="btn btn-ghost mt-3 justify-start text-left" onClick={saveTest} title="Zapisuje bieżące 2 minuty jako incydent — do sprawdzenia, czy czarna skrzynka działa.">
             + Zapisz test teraz
           </button>
@@ -92,7 +108,7 @@ export function Recorder({ advanced, focusId }: { advanced: boolean; focusId: st
       </aside>
 
       <div className="flex min-w-0 flex-col gap-3">
-        {incident && <IncidentHeader inc={incident} onDelete={() => remove(incident.id)} />}
+        {incident && <IncidentHeader inc={incident} onDelete={ro ? null : () => remove(incident.id)} />}
         {selected === 'live' && (
           <div className="panel px-4 py-3 text-[12px] leading-relaxed text-[var(--text-2)]">
             Czarna skrzynka cały czas zapisuje ostatnie 2 minuty na dysk (co sekundę). Gdy komputer zrestartuje się nagle albo pokaże niebieski ekran,
@@ -125,7 +141,7 @@ function ListItem({ active, onClick, title, sub, dot }: { active: boolean; onCli
   );
 }
 
-function IncidentHeader({ inc, onDelete }: { inc: Incident; onDelete: () => void }) {
+function IncidentHeader({ inc, onDelete }: { inc: Incident; onDelete: (() => void) | null }) {
   const gap = inc.events.length ? Math.round((inc.at - inc.lastSampleAt) / 1000) : null;
   return (
     <section className="panel px-4 py-3" style={{ borderColor: inc.kind === 'crash' ? 'rgb(255 59 79 / 0.35)' : undefined }}>
@@ -137,9 +153,11 @@ function IncidentHeader({ inc, onDelete }: { inc: Incident; onDelete: () => void
             {gap !== null && gap > 0 && ` · system wstał ${fmtGap(gap)} później`}
           </div>
         </div>
-        <button className="btn btn-ghost h-7 text-[11px]" onClick={onDelete}>
-          Usuń
-        </button>
+        {onDelete && (
+          <button className="btn btn-ghost h-7 text-[11px]" onClick={onDelete}>
+            Usuń
+          </button>
+        )}
       </div>
       {inc.events.length > 0 && (
         <div className="flex flex-col gap-1.5 pt-3">

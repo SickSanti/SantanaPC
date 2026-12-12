@@ -103,6 +103,9 @@ export async function scanInventory(): Promise<DriverInventory> {
 let wuCache: WuResult | null = null;
 let wuRunning: Promise<WuResult> | null = null;
 
+/** Ostatni udany wynik Windows Update z tej sesji (bez nowego zapytania). */
+export const cachedWu = (): WuResult | null => wuCache;
+
 export function scanWindowsUpdate(force: boolean): Promise<WuResult> {
   if (!force && wuCache && Date.now() - wuCache.at < 30 * 60_000) return Promise.resolve(wuCache);
   wuRunning ??= (async () => {

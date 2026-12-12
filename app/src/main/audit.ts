@@ -84,5 +84,5 @@ export async function runAudit(sidecar: SidecarManager): Promise<AuditReport> {
     },
     minCpuAc: typeof p?.minAc === 'number' ? p.minAc : null,
   };
-  return { at: Date.now(), items: judgeAudit(input) };
+  return { at: Date.now(), items: judgeAudit(input), monitors: input.monitors };
 }

@@ -6,6 +6,7 @@ import type { AuditReport } from './audit';
 import type { PcSnapshot, SnapshotSummary } from './snapshots';
 import type { SmartDiskHistory } from './smart';
 import type { DriverInventory, WuResult } from './drivers';
+import type { ExportResult, OpenResult } from './package';
 
 export type NotifyKind = 'whea' | 'tdr' | 'throttle' | 'smart';
 
@@ -271,4 +272,13 @@ export interface SantanaApi {
   driversWu(force: boolean): Promise<WuResult>;
   /** 'wu-optional' | 'wu' | 'devmgmt' | adres https z listy dozwolonych */
   driversOpen(target: string): void;
+  // ---------- paczka .santanapc (1.1.0) ----------
+  packageExport(): Promise<ExportResult>;
+  packageOpenDialog(): Promise<OpenResult>;
+  packageOpenPath(path: string): Promise<OpenResult>;
+  /** paczka z dwukliku przy starcie (raz) */
+  packagePending(): Promise<OpenResult | null>;
+  onPackageOpened(cb: (r: OpenResult) => void): () => void;
+  /** ścieżka upuszczonego pliku (webUtils) */
+  pathForFile(file: File): string;
 }
