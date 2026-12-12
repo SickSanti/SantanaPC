@@ -1,6 +1,9 @@
 ; SantanaPC — dodatki do instalatora NSIS (electron-builder).
 ; Odinstalowanie usuwa zadanie autostartu z Harmonogramu zadań (tworzy je aplikacja, gdy włączysz „Start z Windows”).
+; Przy aktualizacji (nowy instalator uruchamia deinstalator starej wersji) zadanie zostaje.
 
 !macro customUnInstall
-  nsExec::Exec 'schtasks.exe /Delete /TN "SantanaPC" /F'
+  ${ifNot} ${isUpdated}
+    nsExec::Exec 'schtasks.exe /Delete /TN "SantanaPC" /F'
+  ${endIf}
 !macroend

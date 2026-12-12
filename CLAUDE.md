@@ -96,7 +96,7 @@ Dwa tryby czujników:
   - tworzy je sidecar (`Setup.cs`), bo ma administratora. Ścieżkę programu wylicza sam i akceptuje tylko Program Files, bo folder, do którego może pisać każdy, oznaczałby podniesienie uprawnień;
   - wersja zainstalowana włącza autostart domyślnie (`settings.autostart` null → true); przełącznik „Start z Windows” jest w pasku bocznym;
   - wersja przenośna nie ma autostartu;
-  - odinstalowanie usuwa zadanie (`build/installer.nsh`).
+  - odinstalowanie usuwa zadanie (`build/installer.nsh`), aktualizacja go nie rusza (`${isUpdated}`).
 - PawnIO (licencja „Proprietary (Freeware)”) **nie jest dołączane**. Przycisk „Zainstaluj PawnIO” uruchamia przez sidecar `winget install --id namazso.PawnIO --exact --silent`, a potem restartuje czujniki.
 - Powitanie przy pierwszym uruchomieniu (`settings.welcomed`).
 - U użytkownika UAC ma `ConsentPromptBehaviorAdmin=0`: uprawnienia są podnoszone bez okna, więc u niego okna UAC nie widać.
