@@ -139,7 +139,7 @@ Dwa tryby czujników:
 - Narzędzie programisty: `--diag-procs` (top procesy, narzut, monitory, ReBAR).
 - **Aktualizacje (od 1.0.2, 2026-12-12)**: repozytorium https://github.com/SickSanti/SantanaPC jest publiczne, wydania idą na GitHub Releases.
   - `main/updater.ts` (electron-updater, `autoDownload=false`): sprawdzanie 60 s po starcie i co 6 h (`settings.updates.auto`); powiadomienie albo okno „Aktualizuj teraz / Później / Pomiń tę wersję” (`settings.updates.skip`); instalacja `quitAndInstall(true, true)` (UAC raz); wersja przenośna otwiera stronę wydań; dziennik `userData\updater.log`.
-  - Wydanie: podbij `version` w `app/package.json`, opisz zmiany w `app/build/release-notes.md`, commit + push, potem `npm run release` (token z `GH_TOKEN` albo z Git Credential Manager). `npm run dist` niczego nie publikuje.
+  - Wydanie: podbij `version` w `app/package.json`, opisz zmiany w `app/build/release-notes.md`, commit + push, potem `npm run release` (token z `GH_TOKEN` albo z Git Credential Manager; skrypt `scripts/release.mjs` sam tworzy wydanie i wysyła pliki po kolei, `latest.yml` na końcu; `--upload-only` uzupełnia brakujące pliki). Wbudowanej publikacji electron-buildera nie używać: tworzy wydanie z dwóch wątków i GitHub odrzuca jeden (422). `npm run dist` niczego nie publikuje.
   - Nazwy plików bez spacji (`SantanaPC-Setup-<wersja>.exe`), bo GitHub zamienia spacje i `latest.yml` by nie pasował.
   - Test lokalny: zbudować wyższą wersję (`-c.extraMetadata.version=… -c.directories.output=…`), wystawić `python -m http.server`, w zainstalowanej podmienić `resources\app-update.yml` na `provider: generic` + `url`. Przetestowane 1.0.2 → 1.0.3 przez użytkownika 2026-12-12.
 
