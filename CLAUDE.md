@@ -137,7 +137,11 @@ Dwa tryby czujników:
   - ReBAR włączony (BAR1 16 GB);
   - monitory: Odyssey G60SD 2560×1440 360 Hz i 24G2W1G4 1080p 144 Hz, oba na maksimum.
 - Narzędzie programisty: `--diag-procs` (top procesy, narzut, monitory, ReBAR).
-- **Publikacja wydań: na razie wyłączona** (decyzja użytkownika 2026-12-11). W etapie 8 `electron-updater` ma być w kodzie bez adresu publikacji, a „Sprawdź aktualizacje” ma pokazywać „nie skonfigurowano”.
+- **Aktualizacje (od 1.0.2, 2026-12-12)**: repozytorium https://github.com/SickSanti/SantanaPC jest publiczne, wydania idą na GitHub Releases.
+  - `main/updater.ts` (electron-updater, `autoDownload=false`): sprawdzanie 60 s po starcie i co 6 h (`settings.updates.auto`); powiadomienie albo okno „Aktualizuj teraz / Później / Pomiń tę wersję” (`settings.updates.skip`); instalacja `quitAndInstall(true, true)` (UAC raz); wersja przenośna otwiera stronę wydań; dziennik `userData\updater.log`.
+  - Wydanie: podbij `version` w `app/package.json`, opisz zmiany w `app/build/release-notes.md`, commit + push, potem `npm run release` (token z `GH_TOKEN` albo z Git Credential Manager). `npm run dist` niczego nie publikuje.
+  - Nazwy plików bez spacji (`SantanaPC-Setup-<wersja>.exe`), bo GitHub zamienia spacje i `latest.yml` by nie pasował.
+  - Test lokalny: zbudować wyższą wersję (`-c.extraMetadata.version=… -c.directories.output=…`), wystawić `python -m http.server`, w zainstalowanej podmienić `resources\app-update.yml` na `provider: generic` + `url`. Przetestowane 1.0.2 → 1.0.3 przez użytkownika 2026-12-12.
 
 ## Etap 7 (wygoda i chłodzenie, protokół v6)
 - **Decyzje użytkownika z 2026-12-12** („rób jak uważasz”):
@@ -179,6 +183,6 @@ Dwa tryby czujników:
 5. **Pakowanie: instalator, autostart przez Harmonogram zadań z najwyższymi uprawnieniami (bez UAC przy każdym starcie)**: gotowe, przetestowane przez użytkownika 2026-12-11.
 6. Diagnostyka „level wyżej”: top procesy w czarnej skrzynce, migawki „Przed / Po”, przyrost SMART, audyt konfiguracji, powiadomienia.
 7. Wygoda i chłodzenie: profile wentylatorów pod aplikacje (z czasem schłodzenia), temperatura w ikonie zasobnika, wykrywacz konfliktów PWM, histereza i czas reakcji, wiele czujników jako źródło, stres-test krzywych, menu w grupach. Gotowe, czeka na wspólny test 6+7.
-8. Dystrybucja: paczka `.santanapc` (gzip JSON, zanonimizowana) z trybem podglądu tylko do odczytu, `electron-updater` (bez publikacji), wersja 1.1.0.
+8. Dystrybucja: paczka `.santanapc` (gzip JSON, zanonimizowana) z trybem podglądu tylko do odczytu, wersja 1.1.0. Aktualizacje z GitHuba już działają (1.0.3).
 
 Po każdym etapie podaj użytkownikowi konkretne kroki testu.
