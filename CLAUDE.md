@@ -59,7 +59,7 @@ Dwa tryby czujników:
   - wnioski z akcjami po polsku.
 - `shared/bugchecks.ts`: baza kodów BSOD po polsku. `shared/report.ts`: raport Markdown, zanonimizowany (`anonymize`).
 - `main/diag-ipc.ts`: IPC; wyniki cdb zapamiętywane w `analyses.json`. Symbole Microsoftu idą do `userData\symbols`. Gdy na dysku systemowym jest mniej niż 50 GB wolnego, trafiają na inny dysk z największą ilością miejsca: `X:\SantanaPC-cache\symbols` (u użytkownika D:).
-- cdb: WinDbg ze Sklepu (`Get-AppxPackage Microsoft.WinDbg` → `amd64\cdb.exe`) działa wywołany bezpośrednio. Analiza zrzutu 0x193 trwa ok. 15 s.
+- cdb: WinDbg ze Sklepu (`Get-AppxPackage Microsoft.WinDbg` → `amd64\cdb.exe`) działa wywołany bezpośrednio. Analiza zrzutu 0x193 trwa ok. 15 s. Od 1.0.5 przycisk „Zainstaluj WinDbg” (`diag:install-windbg`): `winget install Microsoft.WinDbg` z procesu głównego (MSIX, bez administratora), a bez wingeta otwiera `aka.ms/windbg/download`. Nie dołączamy WinDbg do instalatora, bo licencja Microsoftu na to nie pozwala.
 - Zrzuty jądra „watchdog” Windows przenosi do `ProgramData\Microsoft\Windows\WER\ReportQueue\Kernel_*`, a nie zostawia w `LiveKernelReports`.
 - Narzędzia programisty w sidecarze: `--diag-storage`, `--diag-signals`, `--diag-dumps --analyze <kod> <cdb> <symbole>`.
 - Wyniki u użytkownika (2026-12-11):
