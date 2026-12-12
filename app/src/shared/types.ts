@@ -46,6 +46,8 @@ export interface NotifyEntry {
   shown: boolean;
   /** dlaczego nie: kategoria wyłączona albo gra pełnoekranowa */
   reason?: 'off' | 'fullscreen';
+  /** dławienie: program, który najbardziej obciążał wtedy CPU/GPU (od 1.0.4) */
+  culprit?: string;
 }
 
 export interface Settings {

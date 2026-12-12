@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { Mode } from '../shared/protocol';
 import type { AppInfo, Settings, SidecarStatus, UpdateState } from '../shared/types';
+import type { TopProcesses } from '../shared/protocol';
 import { Welcome } from './components/Welcome';
 import { sortHardware } from './lib/format';
 import { useLive } from './lib/live';
@@ -75,6 +76,11 @@ export function App() {
   const live = useLive();
   const { status, snap, metrics, history, disks, alerts, newIncident } = live;
   const [settings, setSettings] = useState<Settings | null>(null);
+  // Sidecar dołącza listę procesów co ~4 s — trzymamy ostatnią, żeby panel nie migał.
+  const [top, setTop] = useState<TopProcesses | null>(null);
+  useEffect(() => {
+    if (snap?.top) setTop(snap.top);
+  }, [snap]);
   const [view, setView] = useState<View>('dashboard');
   const [raw, setRaw] = useState(false);
   const [focusIncident, setFocusIncident] = useState<string | null>(null);
@@ -286,7 +292,7 @@ export function App() {
           ) : !snap ? (
             <Waiting status={status} />
           ) : view === 'dashboard' ? (
-            <Dashboard metrics={metrics} history={history} alerts={alerts} disks={disks} advanced={advanced} mode={mode} onGo={(v) => setView(v)} />
+            <Dashboard metrics={metrics} history={history} alerts={alerts} disks={disks} advanced={advanced} mode={mode} top={top} onGo={(v) => setView(v)} />
           ) : (
             <motion.div layout className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))' }}>
               <AnimatePresence initial={false}>

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { detectAlerts } from '../shared/throttle';
 import type { Metrics } from '../shared/metrics';
+import type { TopProcesses } from '../shared/protocol';
 import type { NotifyEntry, NotifyKind } from '../shared/types';
 import { parseEventXml } from './diagnostics';
 import { getSettings } from './settings';
@@ -70,6 +71,8 @@ export class Notifier {
   private throttleLast = 0;
   private throttleNotified = false;
   private throttleTitle = '';
+  /** ostatnia lista top procesów (sidecar wysyła ją co ~4 s) — do wskazania winowajcy dławienia */
+  private lastTop: TopProcesses | null = null;
 
   constructor(
     userData: string,
@@ -106,23 +109,39 @@ export class Notifier {
     this.save();
   }
 
-  post(kind: NotifyKind, title: string, body: string) {
+  post(kind: NotifyKind, title: string, body: string, culprit: string | null = null) {
     const s = getSettings().notify;
     let shown = false;
     let reason: NotifyEntry['reason'];
     if (!s[kind]) reason = 'off';
     else if (s.dnd && fullscreenActive()) reason = 'fullscreen';
     else if (Notification.isSupported()) {
-      const n = new Notification({ title: `SantanaPC: ${title}`, body, icon: this.iconPath(), silent: false });
+      const n = new Notification({ title: `SantanaPC: ${title}`, body: culprit ? `${body}\nNajbardziej obciąża: ${culprit}.` : body, icon: this.iconPath(), silent: false });
       n.on('click', () => this.onClick());
       n.show();
       shown = true;
     }
-    const e: NotifyEntry = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, at: Date.now(), kind, title, body, shown, reason };
+    const e: NotifyEntry = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, at: Date.now(), kind, title, body, shown, reason, ...(culprit ? { culprit } : {}) };
     this.log.push(e);
     if (this.log.length > MAX_LOG) this.log.splice(0, this.log.length - MAX_LOG);
     this.save();
     this.push(e);
+  }
+
+  onTop(top: TopProcesses | null) {
+    if (top) this.lastTop = top;
+  }
+
+  /** Który program najbardziej obciąża część, która się dławi: „RustClient.exe (GPU 64%, CPU 11%)”. */
+  private culprit(part: string): string | null {
+    const t = this.lastTop;
+    if (!t) return null;
+    const main = part === 'gpu' ? t.gpu?.[0] : t.cpu[0];
+    if (!main) return null;
+    const gpu = t.gpu?.find((x) => x.name === main.name);
+    const cpu = t.cpu.find((x) => x.name === main.name);
+    const parts = part === 'gpu' ? [gpu && `GPU ${gpu.value.toFixed(0)}%`, cpu && `CPU ${cpu.value.toFixed(0)}%`] : [cpu && `CPU ${cpu.value.toFixed(0)}%`, gpu && `GPU ${gpu.value.toFixed(0)}%`];
+    return `${main.name} (${parts.filter(Boolean).join(', ')})`;
   }
 
   /** Wywoływane przy każdej próbce: dławienie trwające ≥ 15 s (krótkie przerwy do 3 s się nie liczą). */
@@ -136,7 +155,8 @@ export class Notifier {
       if (!this.throttleNotified && now - this.throttleSince >= THROTTLE_MIN_MS) {
         this.throttleNotified = true;
         const secs = Math.round((now - this.throttleSince) / 1000);
-        this.post('throttle', hit.title, `Trwa już ${secs} s. ${hit.detail}`);
+        const who = this.culprit(hit.part);
+        this.post('throttle', hit.title, `Trwa już ${secs} s. ${hit.detail}`, who);
       }
     } else if (this.throttleNotified && now - this.throttleLast > THROTTLE_REARM_MS) {
       // Po minucie spokoju kolejne dławienie znowu da powiadomienie.

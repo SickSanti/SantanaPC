@@ -1,6 +1,2 @@
-- Automatyczne aktualizacje: SantanaPC sama sprawdza nowe wersje i pyta, czy zaktualizować
-- Top procesy w czarnej skrzynce, alarm przyrostu błędów SMART, migawki „Przed / Po”, zakładka Konfiguracja
-- Powiadomienia Windows: błędy WHEA, reset sterownika karty, długie dławienie, wzrost SMART
-- Wentylatory: profile pod aplikacje i gry, histereza i czas reakcji, własne czujniki jako źródło, test krzywej
-- Temperatura CPU albo GPU na ikonie przy zegarze, wykrywanie programów, które też sterują wentylatorami
-- Menu w grupach
+- Pulpit: nowy panel „Najbardziej obciążające procesy · teraz” (CPU, GPU, RAM), z przejściem do historii w Czarnej skrzynce
+- Powiadomienia o dławieniu pokazują, który program najbardziej obciążał wtedy procesor albo kartę graficzną (także w dzienniku zdarzeń)

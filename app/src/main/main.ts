@@ -260,6 +260,7 @@ function start() {
     fans?.onSnapshot(snap);
     const m = extractMetrics(snap);
     history.push(toHistoryPoint(m));
+    notifier?.onTop(snap.top);
     notifier?.onMetrics(m);
     stress.onTemp(m.cpu.temp);
     updateTray(m);

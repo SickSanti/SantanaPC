@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import type { ReactNode } from 'react';
 import { HISTORY_KEYS, type HistoryKey, type HistoryPoint, type Metrics } from '../../shared/metrics';
-import type { Disk } from '../../shared/protocol';
+import type { Disk, TopProc, TopProcesses } from '../../shared/protocol';
 import { gpuReasonList } from '../../shared/throttle';
 import { HEALTH_LABEL, judgeDisk } from '../../shared/disks';
 import { Sparkline, type Tone } from '../components/charts';
@@ -43,6 +43,7 @@ export function Dashboard({
   disks,
   advanced,
   mode,
+  top,
   onGo,
 }: {
   metrics: Metrics | null;
@@ -51,6 +52,7 @@ export function Dashboard({
   disks: Disk[] | null;
   advanced: boolean;
   mode: 'safe' | 'full';
+  top: TopProcesses | null;
   onGo: (view: 'disks' | 'recorder' | 'sensors') => void;
 }) {
   if (!metrics) return null;
@@ -127,7 +129,52 @@ export function Dashboard({
         <DisksTile metrics={metrics} disks={disks} onOpen={() => onGo('disks')} />
         <FansTile metrics={metrics} mode={mode} />
       </div>
+
+      <TopNow top={top} onHistory={() => onGo('recorder')} />
     </div>
+  );
+}
+
+// ---------- top procesy na żywo ----------
+
+function TopNow({ top, onHistory }: { top: TopProcesses | null; onHistory: () => void }) {
+  const col = (title: string, items: TopProc[] | null | undefined, f: (v: number) => string, empty: string) => (
+    <div className="min-w-0">
+      <div className="pb-1 text-[11px] text-[var(--text-3)]">{title}</div>
+      {!items ? (
+        <div className="text-[12px] text-[var(--text-3)]">{empty}</div>
+      ) : items.length === 0 ? (
+        <div className="text-[12px] text-[var(--text-3)]">bezczynność</div>
+      ) : (
+        items.map((x) => (
+          <div key={x.name} className="flex items-baseline justify-between gap-2 text-[12px]">
+            <span className="truncate text-[var(--text-2)]" title={x.name}>
+              {x.name}
+            </span>
+            <span className="num flex-none">{f(x.value)}</span>
+          </div>
+        ))
+      )}
+    </div>
+  );
+  return (
+    <section className="panel px-4 py-3">
+      <div className="flex items-baseline justify-between gap-3 pb-2">
+        <span className="label">Najbardziej obciążające procesy · teraz</span>
+        <button className="btn btn-ghost h-6 px-2 text-[11px]" onClick={onHistory}>
+          Historia (czarna skrzynka)
+        </button>
+      </div>
+      {!top ? (
+        <div className="text-[12px] text-[var(--text-3)]">Zbieram dane (lista odświeża się co kilka sekund)…</div>
+      ) : (
+        <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+          {col('Procesor', top.cpu, (v) => `${v.toFixed(1)}%`, '—')}
+          {col('Karta graficzna', top.gpu, (v) => `${v.toFixed(0)}%`, 'Liczniki GPU niedostępne.')}
+          {col('Pamięć RAM', top.ram, (v) => (v >= 1024 ? `${(v / 1024).toFixed(1)} GB` : `${v.toFixed(0)} MB`), '—')}
+        </div>
+      )}
+    </section>
   );
 }
 

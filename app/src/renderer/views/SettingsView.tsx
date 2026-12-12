@@ -91,8 +91,13 @@ export function SettingsView({ settings, onSettings }: { settings: Settings | nu
                 <div className="min-w-0 flex-1">
                   <div className="text-[var(--text)]">{e.title.charAt(0).toUpperCase() + e.title.slice(1)}</div>
                   <div className="text-[var(--text-2)]">{e.body}</div>
+                  {e.culprit && (
+                    <div className="pt-0.5 text-[var(--text-2)]">
+                      Najbardziej obciążał: <span className="text-[var(--text)]">{e.culprit}</span>
+                    </div>
+                  )}
                 </div>
-                <span className="flex-none text-[10px] text-[var(--text-3)]">{e.shown ? 'baner' : e.reason === 'fullscreen' ? 'gra — bez banera' : 'kategoria wyłączona'}</span>
+                <span className="flex-none text-[10px] text-[var(--text-3)]">{e.shown ? 'baner' : e.reason === 'fullscreen' ? 'pełny ekran — bez banera' : 'kategoria wyłączona'}</span>
               </div>
             ))}
           </div>
