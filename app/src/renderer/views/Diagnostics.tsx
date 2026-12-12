@@ -223,6 +223,32 @@ function Crashes({ report, onOpenIncident }: { report: DiagReport; onOpenInciden
 
 // ---------- zrzuty ----------
 
+/** Jedno kliknięcie zamiast PowerShella: WinDbg ze Sklepu przez winget (bez administratora, ok. 100 MB). */
+function InstallWinDbg({ onDone }: { onDone: (c: CdbInfo) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setMsg(null);
+    const r = await window.santana.diagInstallWinDbg();
+    setBusy(false);
+    setMsg({ ok: r.ok, text: r.message });
+    if (r.cdb.path) onDone(r.cdb);
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-t border-[var(--line)] px-4 py-3 text-[12px] leading-relaxed text-[var(--text-2)]">
+      <span className="min-w-[240px] flex-1">
+        Do analizy poziomu 2 potrzebny jest darmowy debugger WinDbg od Microsoftu (ok. 100 MB, ze Sklepu Microsoft).
+        {busy && <span className="block text-[11px] text-[var(--text-3)]">Pobieram i instaluję… zwykle 1–3 minuty.</span>}
+        {msg && <span className={`block text-[11px] ${msg.ok ? 'text-[var(--ok)]' : 'text-[var(--warn)]'}`}>{msg.text}</span>}
+      </span>
+      <button className="btn" disabled={busy} onClick={run}>
+        {busy ? 'Instaluję…' : 'Zainstaluj WinDbg'}
+      </button>
+    </div>
+  );
+}
+
 function Dumps({ isAdmin, advanced, report, onChanged }: { isAdmin: boolean; advanced: boolean; report: DiagReport; onChanged: () => void }) {
   const [res, setRes] = useState<DumpsResult | null>(null);
   const [cdb, setCdb] = useState<CdbInfo | null>(null);
@@ -318,11 +344,7 @@ function Dumps({ isAdmin, advanced, report, onChanged }: { isAdmin: boolean; adv
           );
         })
       )}
-      {isAdmin && !cdb?.path && cdb && (
-        <div className="border-t border-[var(--line)] px-4 py-3 text-[12px] leading-relaxed text-[var(--text-2)]">
-          Do analizy poziomu 2 potrzebny jest darmowy WinDbg od Microsoftu. W PowerShell wpisz: <span className="num text-[var(--text)]">winget install Microsoft.WinDbg</span>
-        </div>
-      )}
+      {isAdmin && !cdb?.path && cdb && <InstallWinDbg onDone={setCdb} />}
       {cdb?.path && advanced && <div className="num border-t border-[var(--line)] px-4 py-2 text-[10px] text-[var(--text-3)]">symbole: {cdb.symbolCache}</div>}
     </section>
   );

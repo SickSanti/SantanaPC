@@ -1,2 +1,2 @@
-- Pulpit: nowy panel „Najbardziej obciążające procesy · teraz” (CPU, GPU, RAM), z przejściem do historii w Czarnej skrzynce
-- Powiadomienia o dławieniu pokazują, który program najbardziej obciążał wtedy procesor albo kartę graficzną (także w dzienniku zdarzeń)
+- Stabilność → zrzuty pamięci: przycisk „Zainstaluj WinDbg”. Analiza poziomu 2 bez wpisywania poleceń w PowerShellu
+- Poprawka: menu przy zegarze nie pokazuje już przez pierwszą minutę „Aktualizacje wyłączone (tryb deweloperski)”

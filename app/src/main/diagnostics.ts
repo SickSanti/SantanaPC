@@ -190,7 +190,8 @@ export async function dumpConfig(): Promise<DumpConfig> {
 }
 
 /** cdb.exe + folder symboli (na dysku z miejscem — na C: bywa ciasno). */
-export async function cdbInfo(userData: string): Promise<CdbInfo> {
+export async function cdbInfo(userData: string, fresh = false): Promise<CdbInfo> {
+  if (fresh) psCache = null;
   const p = await psInfo();
   const candidates = [
     p?.windbg ? path.join(p.windbg, 'amd64', 'cdb.exe') : null,

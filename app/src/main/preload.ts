@@ -54,6 +54,7 @@ const api: SantanaApi = {
   diagScan: (days) => ipcRenderer.invoke('diag:scan', days),
   diagDumps: () => ipcRenderer.invoke('diag:dumps'),
   diagCdb: () => ipcRenderer.invoke('diag:cdb'),
+  diagInstallWinDbg: () => ipcRenderer.invoke('diag:install-windbg'),
   diagAnalyze: (p) => ipcRenderer.invoke('diag:analyze', p),
   diagEnableDumps: () => ipcRenderer.invoke('diag:enable-dumps'),
   diagCopyReport: () => ipcRenderer.invoke('diag:copy-report'),

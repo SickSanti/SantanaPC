@@ -228,6 +228,8 @@ export interface SantanaApi {
   diagScan(days: number): Promise<DiagReport>;
   diagDumps(): Promise<DumpsResult>;
   diagCdb(): Promise<CdbInfo>;
+  /** Instaluje WinDbg (winget, bez administratora); zwraca nowy stan cdb. */
+  diagInstallWinDbg(): Promise<{ ok: boolean; message: string; cdb: CdbInfo }>;
   diagAnalyze(path: string): Promise<DumpAnalysis>;
   diagEnableDumps(): Promise<{ ok: boolean; message: string }>;
   /** Kopiuje raport do schowka; zwraca liczbę znaków. */

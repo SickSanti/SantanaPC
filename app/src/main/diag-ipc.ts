@@ -1,7 +1,8 @@
-import { clipboard, ipcMain } from 'electron';
+import { execFile } from 'node:child_process';
+import { clipboard, ipcMain, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { DiagReport, DumpsResult } from '../shared/diag';
+import type { CdbInfo, DiagReport, DumpsResult } from '../shared/diag';
 import { buildReport, crashCandidates } from '../shared/diagnose';
 import type { Disk, DumpAnalysis, DumpFile } from '../shared/protocol';
 import { buildTextReport } from '../shared/report';
@@ -64,6 +65,37 @@ export function registerDiagnostics(opts: { userData: string; sidecar: SidecarMa
   });
 
   ipcMain.handle('diag:cdb', () => cdbInfo(userData));
+
+  // WinDbg ze Sklepu (MSIX, bez administratora) przez winget — jedno kliknięcie zamiast PowerShella.
+  // Bez wingeta (starsze Windows): oficjalny instalator Microsoftu w przeglądarce (App Installer).
+  let installing: Promise<{ ok: boolean; message: string; cdb: CdbInfo }> | null = null;
+  ipcMain.handle('diag:install-windbg', () => {
+    installing ??= (async () => {
+      const before = await cdbInfo(userData, true);
+      if (before.path) return { ok: true, message: 'WinDbg jest już zainstalowany.', cdb: before };
+      const r = await new Promise<{ code: number | null; err: { code?: string | number | null } | null; out: string }>((resolve) => {
+        execFile(
+          'winget.exe',
+          ['install', '--id', 'Microsoft.WinDbg', '--exact', '--source', 'winget', '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'],
+          { windowsHide: true, timeout: 10 * 60_000, maxBuffer: 4 * 1024 * 1024 },
+          (err, stdout) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : null) : 0, err, out: String(stdout ?? '') }),
+        );
+      });
+      const after = await cdbInfo(userData, true);
+      if (after.path) return { ok: true, message: 'WinDbg zainstalowany — możesz analizować zrzuty.', cdb: after };
+      if (r.err?.code === 'ENOENT') {
+        void shell.openExternal('https://aka.ms/windbg/download');
+        return {
+          ok: false,
+          message: 'Brak narzędzia winget. Otworzyłem oficjalną stronę Microsoftu z instalatorem WinDbg — kliknij „Zainstaluj”, potem wróć tutaj i odśwież.',
+          cdb: after,
+        };
+      }
+      const tail = r.out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^[-\\|/█▒ ]+$/.test(l)).slice(-2).join(' ');
+      return { ok: false, message: `Instalacja nie powiodła się${r.code !== null ? ` (kod ${r.code})` : ''}. ${tail}`.trim(), cdb: after };
+    })().finally(() => (installing = null));
+    return installing;
+  });
 
   ipcMain.handle('diag:analyze', async (_e, dumpPath: unknown): Promise<DumpAnalysis> => {
     const fail = (error: string): DumpAnalysis => ({
