@@ -18,6 +18,7 @@ import { runAudit } from './audit';
 import { describeIncrease } from '../shared/smart';
 import { StressTest } from './stress';
 import { temperatureIcon, tierFor } from './tray-icon';
+import { Updater } from './updater';
 import type { Metrics } from '../shared/metrics';
 import type { TrayTemp } from '../shared/types';
 
@@ -45,6 +46,7 @@ const history: HistoryPoint[] = [];
 let disks: Disk[] | null = null;
 let fans: FanManager | null = null;
 let notifier: Notifier | null = null;
+let updater: Updater | null = null;
 const stress = new StressTest((s) => win?.webContents.send('stress:state', s));
 let trayKey = '';
 let trayTip = '';
@@ -138,9 +140,19 @@ function refreshTray() {
         })),
       },
       { type: 'separator' },
+      updaterMenuItem(),
       { label: 'Zamknij', click: () => app.quit() },
     ]),
   );
+}
+
+function updaterMenuItem(): Electron.MenuItemConstructorOptions {
+  const u = updater?.state();
+  if (!u || u.phase === 'disabled') return { label: 'Aktualizacje wyłączone (tryb deweloperski)', enabled: false };
+  if (u.phase === 'available' && u.latest) return { label: `Aktualizuj do ${u.latest}…`, click: () => void updater?.ask() };
+  if (u.phase === 'downloading') return { label: `Pobieranie aktualizacji… ${u.percent ?? 0}%`, enabled: false };
+  if (u.phase === 'checking') return { label: 'Sprawdzanie aktualizacji…', enabled: false };
+  return { label: 'Sprawdź aktualizacje', click: () => void updater?.check(true) };
 }
 
 function setTrayTemp(v: TrayTemp) {
@@ -210,6 +222,23 @@ function start() {
 
   notifier = new Notifier(dataDir, iconPath, () => showWindow(), (e) => win?.webContents.send('notify:new', e));
   notifier.start();
+  let lastPhase = '';
+  updater = new Updater(() => win, () => showWindow(), iconPath, (u) => {
+    win?.webContents.send('update:state', u);
+    const key = `${u.phase}|${u.latest}|${u.phase === 'downloading' ? Math.floor((u.percent ?? 0) / 10) : ''}`;
+    if (key !== lastPhase) {
+      lastPhase = key;
+      refreshTray();
+    }
+  });
+  updater.start();
+  ipcMain.handle('update:state', () => updater?.state());
+  ipcMain.handle('update:check', () => updater?.check(true));
+  ipcMain.on('update:ask', () => void updater?.ask());
+  ipcMain.handle('update:set-auto', (_e, v: unknown) => {
+    if (typeof v === 'boolean') updateSettings({ updates: { ...getSettings().updates, auto: v } });
+    return getSettings();
+  });
   const smart = new SmartHistory(dataDir);
   const snapshots = new SnapshotStore(dataDir);
 
@@ -390,6 +419,7 @@ app.on('before-quit', (e) => {
   quitting = true;
   recorder?.markClean();
   notifier?.stop();
+  updater?.stop();
   stress.stop('Zamykanie aplikacji.');
   fans?.release();
   e.preventDefault();

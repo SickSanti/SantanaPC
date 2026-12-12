@@ -65,6 +65,26 @@ export interface Settings {
   notify: NotifySettings;
   /** Temperatura na ikonie zasobnika (od 1.1). */
   trayTemp: TrayTemp;
+  /** Aktualizacje (od 1.0.2): auto = sprawdzaj co 6 h, skip = wersja pominięta przez użytkownika. */
+  updates: UpdateSettings;
+}
+
+export interface UpdateSettings {
+  auto: boolean;
+  skip: string | null;
+}
+
+export type UpdatePhase = 'disabled' | 'idle' | 'checking' | 'none' | 'available' | 'downloading' | 'ready' | 'error';
+
+export interface UpdateState {
+  phase: UpdatePhase;
+  current: string;
+  /** najnowsza wersja na GitHubie (po sprawdzeniu) */
+  latest: string | null;
+  percent: number | null;
+  message: string | null;
+  checkedAt: number | null;
+  portable: boolean;
 }
 
 export interface AppInfo {
@@ -87,6 +107,7 @@ export const DEFAULT_SETTINGS: Settings = {
   welcomed: false,
   notify: { whea: true, tdr: true, throttle: true, smart: true, dnd: true },
   trayTemp: 'off',
+  updates: { auto: true, skip: null },
 };
 
 export type SidecarPhase =
@@ -231,4 +252,12 @@ export interface SantanaApi {
   snapshotCreate(name: string): Promise<SnapshotSummary>;
   snapshotRename(id: string, name: string): Promise<void>;
   snapshotDelete(id: string): Promise<void>;
+  // ---------- aktualizacje ----------
+  updateState(): Promise<UpdateState>;
+  /** Sprawdza teraz; gdy jest nowa wersja, pokazuje okno z pytaniem. */
+  updateCheck(): Promise<UpdateState>;
+  /** Ponownie pokazuje okno z pytaniem (dostępna wersja). */
+  updateAsk(): void;
+  setUpdateAuto(auto: boolean): Promise<Settings>;
+  onUpdate(cb: (s: UpdateState) => void): () => void;
 }

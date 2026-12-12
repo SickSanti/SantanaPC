@@ -6,7 +6,7 @@ export const mainBuildOptions = {
   platform: 'node',
   format: 'cjs',
   target: 'node22',
-  external: ['electron', 'koffi'],
+  external: ['electron', 'koffi', 'electron-updater'],
   sourcemap: true,
   logLevel: 'warning',
 };

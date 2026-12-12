@@ -13,7 +13,7 @@ export function loadSettings(): Settings {
     // Usuwamy BOM: plik zapisany ręcznie (np. Notatnik, PowerShell) potrafi go mieć, a JSON.parse wtedy rzuca błąd.
     const text = fs.readFileSync(file(), 'utf8').replace(/^﻿/, '');
     const raw = JSON.parse(text);
-    current = { ...DEFAULT_SETTINGS, ...raw, notify: { ...DEFAULT_SETTINGS.notify, ...(raw?.notify ?? {}) }, version: 1 };
+    current = { ...DEFAULT_SETTINGS, ...raw, notify: { ...DEFAULT_SETTINGS.notify, ...(raw?.notify ?? {}) }, updates: { ...DEFAULT_SETTINGS.updates, ...(raw?.updates ?? {}) }, version: 1 };
   } catch {
     current = { ...DEFAULT_SETTINGS };
   }

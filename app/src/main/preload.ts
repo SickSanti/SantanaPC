@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type { Disk, Mode, SnapshotMessage } from '../shared/protocol';
-import type { IncidentSummary, NotifyEntry, SantanaApi, Settings, SidecarStatus, StressState } from '../shared/types';
+import type { IncidentSummary, NotifyEntry, SantanaApi, Settings, SidecarStatus, StressState, UpdateState } from '../shared/types';
 import type { SmartDiskHistory } from '../shared/smart';
 import type { FanState } from '../shared/fans';
 
@@ -61,6 +61,11 @@ const api: SantanaApi = {
   restartSidecar: () => ipcRenderer.send('sidecar:restart'),
   setNotify: (patch) => ipcRenderer.invoke('settings:set-notify', patch),
   notifyList: () => ipcRenderer.invoke('notify:list'),
+  updateState: () => ipcRenderer.invoke('update:state'),
+  updateCheck: () => ipcRenderer.invoke('update:check'),
+  updateAsk: () => ipcRenderer.send('update:ask'),
+  setUpdateAuto: (auto) => ipcRenderer.invoke('update:set-auto', auto),
+  onUpdate: (cb) => on<UpdateState>('update:state', cb),
   notifyClear: () => ipcRenderer.invoke('notify:clear'),
   onNotify: (cb) => on<NotifyEntry>('notify:new', cb),
   smartHistory: () => ipcRenderer.invoke('smart:history'),

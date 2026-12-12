@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { NotifyEntry, NotifyKind, NotifySettings, Settings, TrayTemp } from '../../shared/types';
+import type { NotifyEntry, NotifyKind, NotifySettings, Settings, TrayTemp, UpdateState } from '../../shared/types';
 
 /*
   Ustawienia: powiadomienia systemowe (per kategoria + „Nie przeszkadzaj w grach”) i dziennik zdarzeń.
@@ -31,6 +31,8 @@ export function SettingsView({ settings, onSettings }: { settings: Settings | nu
   const tray = settings?.trayTemp ?? 'off';
   return (
     <div className="flex flex-col gap-3">
+      <Updates settings={settings} onSettings={onSettings} />
+
       <section className="panel">
         <div className="label px-4 pt-3 pb-1">Ikona przy zegarze</div>
         <div className="flex flex-wrap items-center gap-4 px-4 pb-3 text-[12px]">
@@ -109,5 +111,75 @@ function Toggle({ title, hint, on, onChange }: { title: string; hint: string; on
       </span>
       <span className="switch" data-on={on} />
     </button>
+  );
+}
+
+function updateLine(u: UpdateState | null, skip: string | null): string {
+  if (!u) return '';
+  switch (u.phase) {
+    case 'disabled':
+      return u.message ?? 'Wyłączone.';
+    case 'checking':
+      return 'Sprawdzam…';
+    case 'available':
+      return `Dostępna wersja ${u.latest}${skip === u.latest ? ' (pominięta)' : ''}.`;
+    case 'downloading':
+      return `Pobieranie wersji ${u.latest}… ${u.percent ?? 0}%`;
+    case 'ready':
+      return 'Pobrano. Instaluję, SantanaPC uruchomi się ponownie.';
+    case 'none':
+      return 'Masz najnowszą wersję.';
+    case 'error':
+      return u.message ?? 'Błąd.';
+    default:
+      return 'Jeszcze nie sprawdzano.';
+  }
+}
+
+function Updates({ settings, onSettings }: { settings: Settings | null; onSettings: (s: Settings) => void }) {
+  const [u, setU] = useState<UpdateState | null>(null);
+  useEffect(() => {
+    void window.santana.updateState().then(setU);
+    return window.santana.onUpdate(setU);
+  }, []);
+  const busy = !u || u.phase === 'disabled' || u.phase === 'checking' || u.phase === 'downloading' || u.phase === 'ready';
+  const checked = u?.checkedAt ? new Date(u.checkedAt).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) : null;
+  return (
+    <section className="panel">
+      <div className="label px-4 pt-3 pb-1">Aktualizacje</div>
+      <div className="flex flex-wrap items-center gap-4 px-4 pb-3 text-[12px]">
+        <span className="flex-1 text-[var(--text-2)]">
+          Wersja <span className="num text-[var(--text)]">{u?.current ?? '…'}</span> · {updateLine(u, settings?.updates.skip ?? null)}
+          <span className="block pt-0.5 text-[11px] text-[var(--text-3)]">
+            {u?.portable
+              ? 'Wersja przenośna: nową wersję pobierasz ze strony wydań.'
+              : 'Nowe wersje z GitHuba. Nic nie pobiera się bez twojej zgody.'}
+            {checked ? ` Ostatnio sprawdzono: ${checked}.` : ''}
+          </span>
+        </span>
+        {u?.phase === 'available' ? (
+          <button className="btn" onClick={() => window.santana.updateAsk()}>
+            {u.portable ? 'Pobierz…' : 'Aktualizuj…'}
+          </button>
+        ) : (
+          <button className="btn btn-ghost" disabled={busy} onClick={() => void window.santana.updateCheck().then(setU)}>
+            Sprawdź teraz
+          </button>
+        )}
+      </div>
+      {u?.phase === 'downloading' && (
+        <div className="mx-4 mb-3 h-1 overflow-hidden rounded bg-[var(--line)]">
+          <div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${u.percent ?? 0}%` }} />
+        </div>
+      )}
+      {u?.phase !== 'disabled' && (
+        <Toggle
+          title="Sprawdzaj automatycznie"
+          hint="Przy starcie i co 6 godzin. Gdy wyjdzie nowa wersja, SantanaPC zapyta, czy zaktualizować."
+          on={settings?.updates.auto ?? true}
+          onChange={async (v) => onSettings(await window.santana.setUpdateAuto(v))}
+        />
+      )}
+    </section>
   );
 }

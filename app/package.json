@@ -1,7 +1,7 @@
 {
   "name": "santanapc",
   "productName": "SantanaPC",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Monitoring, sterowanie wentylatorami i diagnostyka PC dla Windows 11.",
   "author": "SantanaPC",
   "private": true,
@@ -11,9 +11,11 @@
     "dev": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "dist": "npm run sidecar && npm run build && electron-builder --win --x64"
+    "dist": "npm run sidecar && npm run build && electron-builder --win --x64 --publish never",
+    "release": "npm run sidecar && npm run build && node scripts/release.mjs"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "koffi": "^3.5.0"
   },
   "devDependencies": {
@@ -72,10 +74,18 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "include": "build/installer.nsh",
-      "artifactName": "SantanaPC Setup ${version}.${ext}"
+      "artifactName": "SantanaPC-Setup-${version}.${ext}"
     },
     "portable": {
-      "artifactName": "SantanaPC ${version} portable.${ext}"
-    }
+      "artifactName": "SantanaPC-${version}-portable.${ext}"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "SickSanti",
+        "repo": "SantanaPC",
+        "releaseType": "release"
+      }
+    ]
   }
 }

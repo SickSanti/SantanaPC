@@ -1,0 +1,6 @@
+- Automatyczne aktualizacje: SantanaPC sama sprawdza nowe wersje i pyta, czy zaktualizować
+- Top procesy w czarnej skrzynce, alarm przyrostu błędów SMART, migawki „Przed / Po”, zakładka Konfiguracja
+- Powiadomienia Windows: błędy WHEA, reset sterownika karty, długie dławienie, wzrost SMART
+- Wentylatory: profile pod aplikacje i gry, histereza i czas reakcji, własne czujniki jako źródło, test krzywej
+- Temperatura CPU albo GPU na ikonie przy zegarze, wykrywanie programów, które też sterują wentylatorami
+- Menu w grupach

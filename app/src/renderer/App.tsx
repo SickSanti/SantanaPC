@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { Mode } from '../shared/protocol';
-import type { AppInfo, Settings, SidecarStatus } from '../shared/types';
+import type { AppInfo, Settings, SidecarStatus, UpdateState } from '../shared/types';
 import { Welcome } from './components/Welcome';
 import { sortHardware } from './lib/format';
 import { useLive } from './lib/live';
@@ -111,6 +111,11 @@ export function App() {
 
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [autoMsg, setAutoMsg] = useState<string | null>(null);
+  const [upd, setUpd] = useState<UpdateState | null>(null);
+  useEffect(() => {
+    void window.santana.updateState().then(setUpd);
+    return window.santana.onUpdate(setUpd);
+  }, []);
   useEffect(() => {
     window.santana.getSettings().then(setSettings);
     window.santana.appInfo().then(setInfo);
@@ -207,6 +212,11 @@ export function App() {
               info && <span className="mt-1 text-[10px] leading-snug text-[var(--text-3)]">{info.portable ? 'Wersja przenośna: bez startu z Windows.' : 'Tryb deweloperski.'}</span>
             )}
             {info && <span className="num text-[10px] text-[var(--text-3)]">wersja {info.version}</span>}
+            {upd && (upd.phase === 'available' || upd.phase === 'downloading') && upd.latest && (
+              <button className="btn mt-1 h-7 px-2 text-[11px]" onClick={() => (upd.phase === 'available' ? window.santana.updateAsk() : setView('settings'))}>
+                {upd.phase === 'available' ? `Aktualizuj do ${upd.latest}` : `Pobieranie ${upd.percent ?? 0}%`}
+              </button>
+            )}
           </div>
         </nav>
 
