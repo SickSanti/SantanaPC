@@ -188,8 +188,8 @@ Dwa tryby czujników:
 3. **Diagnostyka: analizator BSOD (nagłówki minidumpów i zdarzenia; poziom 2 przez cdb `!analyze -v`), Kernel-Power 41, WHEA, TDR, oś stabilności, zanonimizowany raport**: gotowe, przetestowane przez użytkownika 2026-12-11 („elegancko działa”).
 4. **Wentylatory: kalibracja, krzywe z histerezą, Mix, profile, fail-safe „Przywróć BIOS”**: gotowe, przetestowane przez użytkownika 2026-12-11.
 5. **Pakowanie: instalator, autostart przez Harmonogram zadań z najwyższymi uprawnieniami (bez UAC przy każdym starcie)**: gotowe, przetestowane przez użytkownika 2026-12-11.
-6. Diagnostyka „level wyżej”: top procesy w czarnej skrzynce, migawki „Przed / Po”, przyrost SMART, audyt konfiguracji, powiadomienia.
-7. Wygoda i chłodzenie: profile wentylatorów pod aplikacje (z czasem schłodzenia), temperatura w ikonie zasobnika, wykrywacz konfliktów PWM, histereza i czas reakcji, wiele czujników jako źródło, stres-test krzywych, menu w grupach. Gotowe, czeka na wspólny test 6+7.
+6. Diagnostyka „level wyżej”: top procesy w czarnej skrzynce, migawki „Przed / Po”, przyrost SMART, audyt konfiguracji, powiadomienia. Przetestowane przez użytkownika 2026-12-12.
+7. Wygoda i chłodzenie: profile wentylatorów pod aplikacje (z czasem schłodzenia), temperatura w ikonie zasobnika, wykrywacz konfliktów PWM, histereza i czas reakcji, wiele czujników jako źródło, stres-test krzywych, menu w grupach. Gotowe. Test 2026-12-12: ikona i płynność ok; do sprawdzenia: menu, własne czujniki, profile pod aplikacje, konflikty, stres-test.
 8. Dystrybucja: paczka `.santanapc` (gzip JSON, zanonimizowana) z trybem podglądu tylko do odczytu, wersja 1.1.0. Aktualizacje z GitHuba już działają (1.0.3).
 
 Po każdym etapie podaj użytkownikowi konkretne kroki testu.
