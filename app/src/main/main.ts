@@ -148,7 +148,8 @@ function refreshTray() {
 
 function updaterMenuItem(): Electron.MenuItemConstructorOptions {
   const u = updater?.state();
-  if (!u || u.phase === 'disabled') return { label: 'Aktualizacje wyłączone (tryb deweloperski)', enabled: false };
+  if (!u) return { label: 'Sprawdź aktualizacje', click: () => void updater?.check(true) };
+  if (u.phase === 'disabled') return { label: 'Aktualizacje wyłączone (tryb deweloperski)', enabled: false };
   if (u.phase === 'available' && u.latest) return { label: `Aktualizuj do ${u.latest}…`, click: () => void updater?.ask() };
   if (u.phase === 'downloading') return { label: `Pobieranie aktualizacji… ${u.percent ?? 0}%`, enabled: false };
   if (u.phase === 'checking') return { label: 'Sprawdzanie aktualizacji…', enabled: false };
@@ -232,6 +233,7 @@ function start() {
     }
   });
   updater.start();
+  refreshTray();
   ipcMain.handle('update:state', () => updater?.state());
   ipcMain.handle('update:check', () => updater?.check(true));
   ipcMain.on('update:ask', () => void updater?.ask());
