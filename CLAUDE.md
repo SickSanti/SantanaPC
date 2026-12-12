@@ -179,6 +179,7 @@ Dwa tryby czujników:
 - Narzędzia → Sterowniki. **Tylko informacja**, SantanaPC niczego nie instaluje (decyzja użytkownika).
 - `main/drivers.ts` (bez administratora): PowerShell CIM (`Win32_PnPSignedDriver`, `Win32_PnPEntity` z ConfigManagerErrorCode ≠ 0, BaseBoard, BIOS) ~2 s; osobno Windows Update COM `IsInstalled=0 and Type='Driver' and IsHidden=0` (10–60 s, pamięć podręczna 30 min). Przyciski: `ms-settings:windowsupdate-optionalupdates`, Menedżer urządzeń, linki tylko z `LINK_HOSTS`.
 - `shared/drivers.ts` (`judgeDrivers`): klasy DISPLAY/NET/BLUETOOTH/MEDIA/SYSTEM(Intel/AMD)/SCSIADAPTER/HDC bez Microsoftu i wirtualnych; GPU > 120 dni „Sprawdź”, > 365 „Stary”; reszta > 3 lata (ME > 2) „Stary”; data < 2006 (Intel INF ma 1968) = „bez daty”; chipset INF zwinięty do jednego wiersza; BIOS > 1 rok „Sprawdź”; wersja NVIDIA 32.0.16.2147 → 621.47; linki: płyta (Google: producent + model), NVIDIA/AMD/Intel DSA, peryferia: wyszukiwanie.
+- Od 1.0.7 sekcja „Biblioteki dla gier” (`judgeRuntimes`): Visual C++ 2015–2022 x64/x86 z rejestru `VC\Runtimes` (minimum 14.40, inaczej link `aka.ms/vs/17/release/vc_redist.<arch>.exe`), Visual C++ 2005–2013 z listy programów (tylko informacja), DirectX June 2010 (`d3dx9_43.dll` w System32/SysWOW64), .NET Desktop Runtime. Wszystko jest kompletne u użytkownika.
 - U użytkownika: Realtek HD Audio z 2022 („Stary”), BIOS 13.01 z 09.2025 („Sprawdź”), WU: drukarka Canon, VirtualBox Host-Only wyłączony (kod 22).
 
 ## Etapy

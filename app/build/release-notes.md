@@ -1,2 +1,1 @@
-- Nowa zakładka Narzędzia → Sterowniki: pokazuje, które sterowniki są stare, co czeka w Windows Update i które urządzenia mają problem (Menedżer urządzeń). Przy każdym sterowniku jest link, skąd pobrać nowszą wersję. SantanaPC niczego nie instaluje sama.
-- Wersja sterownika NVIDIA w znanym zapisie (np. 621.47), wiek BIOS-u z ostrzeżeniem
+- Sterowniki: nowa sekcja „Biblioteki dla gier i programów”. Sprawdza Visual C++ 2015–2022 (x86 i x64), starsze Visual C++, starszy DirectX i .NET. Jeśli czegoś brakuje (np. gra zgłasza brak VCRUNTIME140.dll albo d3dx9_43.dll), pokazuje link do oficjalnego instalatora Microsoftu.

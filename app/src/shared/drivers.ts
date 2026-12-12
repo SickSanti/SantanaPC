@@ -34,6 +34,31 @@ export interface DriverInventory {
   board: { maker: string; product: string } | null;
   bios: { version: string; date: string | null } | null;
   cpuVendor: 'intel' | 'amd' | null;
+  /** biblioteki uruchomieniowe dla gier i programów (od 1.0.7) */
+  runtimes: Runtimes | null;
+}
+
+export interface Runtimes {
+  /** Visual C++ 2015–2022 (v14), np. „v14.51.36247.00”; null = brak */
+  vc64: string | null;
+  vc86: string | null;
+  /** nazwy starszych pakietów Visual C++ 2005–2013 z listy programów */
+  vcOld: string[];
+  /** nazwy „Microsoft Windows Desktop Runtime - 8.0.12 (x64)” */
+  net: string[];
+  /** stary DirectX (d3dx9_43.dll) dla gier 32- i 64-bitowych */
+  dx86: boolean;
+  dx64: boolean;
+}
+
+export interface RuntimeRow {
+  key: string;
+  name: string;
+  /** co jest zainstalowane */
+  state: string;
+  verdict: DrvVerdict;
+  note: string;
+  links: DriverLink[];
 }
 
 export interface WuDriver {
@@ -160,7 +185,7 @@ const LINKS = {
 } satisfies Record<string, DriverLink>;
 
 /** Dozwolone adresy do otwarcia z interfejsu (proces główny sprawdza każdy link). */
-export const LINK_HOSTS = ['www.nvidia.com', 'www.amd.com', 'www.intel.com', 'www.google.com'];
+export const LINK_HOSTS = ['www.nvidia.com', 'www.amd.com', 'www.intel.com', 'www.google.com', 'aka.ms', 'learn.microsoft.com', 'www.microsoft.com', 'dotnet.microsoft.com'];
 
 function age(date: string | null, now: number): number | null {
   if (!date) return null;
@@ -321,4 +346,92 @@ export function isAllowedLink(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+// ---------- biblioteki dla gier ----------
+
+/** Programy zbudowane nowszym Visual Studio (17.10+) wymagają co najmniej 14.40 — starsze potrafią zamknąć grę bez komunikatu. */
+const VC_MIN = '14.40';
+const VC_LINKS = {
+  x64: { label: 'Pobierz x64 (Microsoft)', url: 'https://aka.ms/vs/17/release/vc_redist.x64.exe' },
+  x86: { label: 'Pobierz x86 (Microsoft)', url: 'https://aka.ms/vs/17/release/vc_redist.x86.exe' },
+  all: { label: 'Wszystkie wersje (Microsoft)', url: 'https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist' },
+  dx: { label: 'DirectX End-User Runtime (Microsoft)', url: 'https://www.microsoft.com/en-us/download/details.aspx?id=35' },
+  net: { label: '.NET (Microsoft)', url: 'https://dotnet.microsoft.com/download/dotnet' },
+} satisfies Record<string, DriverLink>;
+
+const cleanV = (v: string | null) => (v ? v.replace(/^v/i, '').replace(/(\.0+)+$/, '') : null);
+
+export function judgeRuntimes(rt: Runtimes | null): RuntimeRow[] {
+  if (!rt) return [];
+  const rows: RuntimeRow[] = [];
+
+  // Visual C++ 2015–2022: najważniejsze — używa ich większość gier i launcherów.
+  for (const arch of ['x64', 'x86'] as const) {
+    const v = cleanV(arch === 'x64' ? rt.vc64 : rt.vc86);
+    const missing = !v;
+    const old = !!v && cmpVersion(v, VC_MIN) < 0;
+    rows.push({
+      key: `vc-${arch}`,
+      name: `Visual C++ 2015–2022 (${arch})`,
+      state: v ? `wersja ${v}` : 'brak',
+      verdict: missing || old ? 'old' : 'ok',
+      note: missing
+        ? `Brakuje — ${arch === 'x86' ? 'gry i programy 32-bitowe (wiele launcherów)' : 'gry i programy 64-bitowe'} mogą nie startować z błędem „brak VCRUNTIME140.dll / MSVCP140.dll”.`
+        : old
+          ? `Starsza niż ${VC_MIN} — nowsze gry potrafią się przez to zamykać bez komunikatu. Instalator nadpisze ją nowszą.`
+          : arch === 'x86'
+            ? 'Potrzebna także na 64-bitowym Windows — dla programów 32-bitowych.'
+            : 'Aktualna.',
+      links: missing || old ? [VC_LINKS[arch]] : [],
+    });
+  }
+
+  // Starsze Visual C++ (2005–2013): tylko dla starszych gier. Brak to nie błąd.
+  const have = new Set<string>();
+  for (const n of rt.vcOld) {
+    const y = /(2005|2008|2010|2012|2013)/.exec(n)?.[1];
+    if (!y) continue;
+    const a = /x64/i.test(n) ? 'x64' : 'x86';
+    have.add(`${y} ${a}`);
+  }
+  const years = ['2005', '2008', '2010', '2012', '2013'];
+  const list = years.map((y) => [y, have.has(`${y} x86`), have.has(`${y} x64`)] as const).filter(([, a, b]) => a || b);
+  rows.push({
+    key: 'vc-old',
+    name: 'Visual C++ 2005–2013 (starsze)',
+    state: list.length ? list.map(([y, a, b]) => `${y} ${[a && 'x86', b && 'x64'].filter(Boolean).join('+')}`).join(', ') : 'brak',
+    verdict: 'info',
+    note: list.length
+      ? 'Używają ich starsze gry. Nie odinstalowuj — nowsza wersja ich nie zastępuje.'
+      : 'Nie ma żadnej. To normalne na świeżym Windows — instaluj tylko, jeśli starsza gra o to poprosi (zwykle robi to sama).',
+    links: list.length ? [] : [VC_LINKS.all],
+  });
+
+  // DirectX 9–11 „June 2010” (d3dx9_43.dll itp.) — Windows 11 ma DirectX 12, ale nie stare biblioteki pomocnicze.
+  const dxOk = rt.dx86 && rt.dx64;
+  rows.push({
+    key: 'dx',
+    name: 'DirectX — starsze biblioteki (9–11)',
+    state: dxOk ? 'zainstalowane' : rt.dx86 || rt.dx64 ? `tylko ${rt.dx86 ? 'x86' : 'x64'}` : 'brak',
+    verdict: dxOk ? 'ok' : 'check',
+    note: dxOk
+      ? 'Starsze gry (np. na DirectX 9) mają, czego potrzebują.'
+      : 'Windows 11 ma DirectX 12, ale bez starszych plików (d3dx9_43.dll, xinput1_3.dll). Starsze gry mogą zgłaszać ich brak — instalator Microsoftu doinstaluje tylko to, czego brakuje.',
+    links: dxOk ? [] : [VC_LINKS.dx],
+  });
+
+  // .NET Desktop Runtime — programy zwykle same proszą o konkretną wersję.
+  const majors = [...new Set(rt.net.map((n) => /Runtime - (\d+)\./.exec(n)?.[1]).filter((x): x is string => !!x))].sort((a, b) => Number(a) - Number(b));
+  rows.push({
+    key: 'net',
+    name: '.NET Desktop Runtime',
+    state: majors.length ? majors.map((m) => `.NET ${m}`).join(', ') : 'brak',
+    verdict: 'info',
+    note: majors.length
+      ? 'Aktualizuje go Windows Update. Kilka wersji naraz to normalne — każdy program używa swojej.'
+      : 'Nie ma. Programy, które go potrzebują, same podają link do pobrania.',
+    links: majors.length ? [] : [VC_LINKS.net],
+  });
+  return rows;
 }

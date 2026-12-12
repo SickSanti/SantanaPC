@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { judgeDrivers, VERDICT_TEXT, type DriverInventory, type DriverRow, type DrvVerdict, type WuResult } from '../../shared/drivers';
+import { judgeDrivers, judgeRuntimes, VERDICT_TEXT, type DriverInventory, type DriverRow, type DrvVerdict, type RuntimeRow, type WuResult } from '../../shared/drivers';
 
 /*
   Sterowniki — tylko informacja. SantanaPC niczego nie pobiera ani nie instaluje:
@@ -93,6 +93,8 @@ export function Drivers({ advanced }: { advanced: boolean }) {
 
       <WindowsUpdate wu={wu} busy={wuBusy} onRetry={() => void scanWu(true)} />
 
+      {inv?.ok && <Libraries rows={judgeRuntimes(inv.runtimes)} />}
+
       {groups.map(([group, rows]) => (
         <section key={group} className="panel">
           <div className="label px-4 pt-3 pb-1">{group}</div>
@@ -140,6 +142,40 @@ function Row({ r, advanced }: { r: DriverRow; advanced: boolean }) {
         )}
       </div>
     </div>
+  );
+}
+
+function Libraries({ rows }: { rows: RuntimeRow[] }) {
+  if (!rows.length) return null;
+  return (
+    <section className="panel">
+      <div className="px-4 pt-3 pb-1">
+        <span className="label">Biblioteki dla gier i programów</span>
+        <div className="pt-1 text-[11px] leading-relaxed text-[var(--text-3)]">
+          To nie sterowniki, tylko pliki, z których korzystają gry (Visual C++, DirectX, .NET). Wersje x86 i x64 są potrzebne obie. Nie odinstalowuj ich przy sprzątaniu.
+        </div>
+      </div>
+      {rows.map((r) => (
+        <div key={r.key} className="flex items-start gap-3 border-t border-[var(--line)] px-4 py-2.5 text-[12px]">
+          <span className={`dot mt-1.5 ${DOT[r.verdict]}`} />
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px]">{r.name}</div>
+            <div className="num text-[11px] text-[var(--text-3)]">{r.state}</div>
+            <div className="pt-0.5 text-[var(--text-2)]">{r.note}</div>
+          </div>
+          <div className="flex flex-none flex-col items-end gap-1.5">
+            <span className={`text-[11px] ${r.verdict === 'old' || r.verdict === 'check' ? 'text-[var(--warn)]' : 'text-[var(--text-3)]'}`}>
+              {r.verdict === 'old' ? 'Brak / stara' : r.verdict === 'check' ? 'Może brakować' : r.verdict === 'ok' ? 'OK' : 'Info'}
+            </span>
+            {r.links.map((l) => (
+              <button key={l.url} className="btn btn-ghost h-6 px-2 text-[11px]" onClick={() => window.santana.driversOpen(l.url)} title={l.url}>
+                {l.label} ↗
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </section>
   );
 }
 

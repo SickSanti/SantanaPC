@@ -19,7 +19,19 @@ $prob=@(Get-CimInstance Win32_PnPEntity | Where-Object { $_.ConfigManagerErrorCo
 $bb=Get-CimInstance Win32_BaseBoard | Select-Object -First 1
 $bios=Get-CimInstance Win32_BIOS | Select-Object -First 1
 $cpu=(Get-CimInstance Win32_Processor | Select-Object -First 1).Manufacturer
+$vc64=Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64'
+$vc86=Get-ItemProperty 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x86'
+$un=@(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' | Where-Object { $_.DisplayName } | ForEach-Object { "$($_.DisplayName)" })
+$rt=@{
+  vc64=$(if ($vc64.Installed -eq 1) { "$($vc64.Version)" } else { $null })
+  vc86=$(if ($vc86.Installed -eq 1) { "$($vc86.Version)" } else { $null })
+  vcOld=@($un | Where-Object { $_ -match 'Visual C\\+\\+ (2005|2008|2010|2012|2013)' })
+  net=@($un | Where-Object { $_ -match 'Windows Desktop Runtime - ' })
+  dx86=(Test-Path "$env:windir\\SysWOW64\\d3dx9_43.dll")
+  dx64=(Test-Path "$env:windir\\System32\\d3dx9_43.dll")
+}
 [pscustomobject]@{
+  runtimes=$rt
   drivers=$drv; problems=$prob
   board=$(if ($bb) { @{ maker="$($bb.Manufacturer)".Trim(); product="$($bb.Product)".Trim() } } else { $null })
   bios=$(if ($bios) { @{ version="$($bios.SMBIOSBIOSVersion)".Trim(); date=$(if ($bios.ReleaseDate) { $bios.ReleaseDate.ToString('yyyy-MM-dd') } else { $null }) } } else { $null })
@@ -72,9 +84,19 @@ export async function scanInventory(): Promise<DriverInventory> {
       board: j.board?.maker ? { maker: j.board.maker, product: j.board.product ?? '' } : null,
       bios: j.bios?.version ? { version: j.bios.version, date: j.bios.date ?? null } : null,
       cpuVendor: cpu.includes('intel') ? 'intel' : cpu.includes('amd') ? 'amd' : null,
+      runtimes: j.runtimes
+        ? {
+            vc64: j.runtimes.vc64 || null,
+            vc86: j.runtimes.vc86 || null,
+            vcOld: arr<string>(j.runtimes.vcOld).map(String),
+            net: arr<string>(j.runtimes.net).map(String),
+            dx86: !!j.runtimes.dx86,
+            dx64: !!j.runtimes.dx64,
+          }
+        : null,
     };
   } catch {
-    return { at, ok: false, error: r.err ?? 'Nie udało się odczytać listy sterowników.', drivers: [], problems: [], board: null, bios: null, cpuVendor: null };
+    return { at, ok: false, error: r.err ?? 'Nie udało się odczytać listy sterowników.', drivers: [], problems: [], board: null, bios: null, cpuVendor: null, runtimes: null };
   }
 }
 
