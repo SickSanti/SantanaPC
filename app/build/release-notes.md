@@ -1,2 +1,2 @@
-- Stabilność → zrzuty pamięci: przycisk „Zainstaluj WinDbg”. Analiza poziomu 2 bez wpisywania poleceń w PowerShellu
-- Poprawka: menu przy zegarze nie pokazuje już przez pierwszą minutę „Aktualizacje wyłączone (tryb deweloperski)”
+- Nowa zakładka Narzędzia → Sterowniki: pokazuje, które sterowniki są stare, co czeka w Windows Update i które urządzenia mają problem (Menedżer urządzeń). Przy każdym sterowniku jest link, skąd pobrać nowszą wersję. SantanaPC niczego nie instaluje sama.
+- Wersja sterownika NVIDIA w znanym zapisie (np. 621.47), wiek BIOS-u z ostrzeżeniem

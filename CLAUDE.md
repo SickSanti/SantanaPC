@@ -175,6 +175,12 @@ Dwa tryby czujników:
   - przerywa: STOP, próg temperatury, brak odczytu temperatury przez 3 s, alarm termiczny z sidecara, schowanie lub minimalizacja okna, wyjście z zakładki, uśpienie, zamykanie aplikacji;
   - bez temperatury CPU (tryb Anti-Cheat) się nie uruchamia.
 
+## Skaner sterowników (z etapu 9, wydany w 1.0.6, 2026-12-12)
+- Narzędzia → Sterowniki. **Tylko informacja**, SantanaPC niczego nie instaluje (decyzja użytkownika).
+- `main/drivers.ts` (bez administratora): PowerShell CIM (`Win32_PnPSignedDriver`, `Win32_PnPEntity` z ConfigManagerErrorCode ≠ 0, BaseBoard, BIOS) ~2 s; osobno Windows Update COM `IsInstalled=0 and Type='Driver' and IsHidden=0` (10–60 s, pamięć podręczna 30 min). Przyciski: `ms-settings:windowsupdate-optionalupdates`, Menedżer urządzeń, linki tylko z `LINK_HOSTS`.
+- `shared/drivers.ts` (`judgeDrivers`): klasy DISPLAY/NET/BLUETOOTH/MEDIA/SYSTEM(Intel/AMD)/SCSIADAPTER/HDC bez Microsoftu i wirtualnych; GPU > 120 dni „Sprawdź”, > 365 „Stary”; reszta > 3 lata (ME > 2) „Stary”; data < 2006 (Intel INF ma 1968) = „bez daty”; chipset INF zwinięty do jednego wiersza; BIOS > 1 rok „Sprawdź”; wersja NVIDIA 32.0.16.2147 → 621.47; linki: płyta (Google: producent + model), NVIDIA/AMD/Intel DSA, peryferia: wyszukiwanie.
+- U użytkownika: Realtek HD Audio z 2022 („Stary”), BIOS 13.01 z 09.2025 („Sprawdź”), WU: drukarka Canon, VirtualBox Host-Only wyłączony (kod 22).
+
 ## Etapy
 1. **Audyt + szkielet + strumień na żywo w obu trybach**: gotowe.
 2. **Dashboard (sparkline, ostrzeżenia o throttlingu) + czarna skrzynka (bufor 2 min) + zdrowie dysków**: gotowe, przetestowane przez użytkownika 2026-12-11. Wysokie temperatury CPU pod obciążeniem to znany problem: słabe chłodzenie, użytkownik planuje kupić lepsze.

@@ -5,6 +5,7 @@ import type { HistoryPoint } from './metrics';
 import type { AuditReport } from './audit';
 import type { PcSnapshot, SnapshotSummary } from './snapshots';
 import type { SmartDiskHistory } from './smart';
+import type { DriverInventory, WuResult } from './drivers';
 
 export type NotifyKind = 'whea' | 'tdr' | 'throttle' | 'smart';
 
@@ -264,4 +265,10 @@ export interface SantanaApi {
   updateAsk(): void;
   setUpdateAuto(auto: boolean): Promise<Settings>;
   onUpdate(cb: (s: UpdateState) => void): () => void;
+  // ---------- sterowniki ----------
+  driversScan(): Promise<DriverInventory>;
+  /** force = pomiń pamięć podręczną (30 min) */
+  driversWu(force: boolean): Promise<WuResult>;
+  /** 'wu-optional' | 'wu' | 'devmgmt' | adres https z listy dozwolonych */
+  driversOpen(target: string): void;
 }

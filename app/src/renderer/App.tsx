@@ -18,10 +18,11 @@ import { judgeDisk } from '../shared/disks';
 import type { SmartDiskHistory } from '../shared/smart';
 import { Audit } from './views/Audit';
 import { Snapshots } from './views/Snapshots';
+import { Drivers } from './views/Drivers';
 import { SettingsView } from './views/SettingsView';
 import type { FanState } from '../shared/fans';
 
-type View = 'dashboard' | 'sensors' | 'disks' | 'recorder' | 'diag' | 'fans' | 'audit' | 'snapshots' | 'settings';
+type View = 'dashboard' | 'sensors' | 'disks' | 'recorder' | 'diag' | 'fans' | 'audit' | 'drivers' | 'snapshots' | 'settings';
 
 interface NavItem {
   id: View;
@@ -53,6 +54,7 @@ const GROUPS: { id: string; label: string; items: NavItem[] }[] = [
     label: 'Narzędzia',
     items: [
       { id: 'audit', label: 'Konfiguracja' },
+      { id: 'drivers', label: 'Sterowniki' },
       { id: 'snapshots', label: 'Migawki' },
     ],
   },
@@ -68,6 +70,7 @@ const TITLES: Record<View, [string, string]> = {
   diag: ['Stabilność', 'Awarie, BSOD, błędy sprzętowe'],
   fans: ['Wentylatory', 'Krzywe i profile'],
   audit: ['Sprawdź konfigurację', 'Tylko odczyt'],
+  drivers: ['Sterowniki', 'Co zaktualizować — instalujesz sam'],
   snapshots: ['Migawki', 'Przed / Po'],
   settings: ['Ustawienia', 'Powiadomienia'],
 };
@@ -279,6 +282,8 @@ export function App() {
             <Fans />
           ) : view === 'audit' ? (
             <Audit isAdmin={!!status?.hello?.isAdmin} />
+          ) : view === 'drivers' ? (
+            <Drivers advanced={advanced} />
           ) : view === 'snapshots' ? (
             <Snapshots />
           ) : view === 'settings' ? (

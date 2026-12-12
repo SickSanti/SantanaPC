@@ -19,6 +19,7 @@ import { describeIncrease } from '../shared/smart';
 import { StressTest } from './stress';
 import { temperatureIcon, tierFor } from './tray-icon';
 import { Updater } from './updater';
+import { registerDrivers } from './drivers';
 import type { Metrics } from '../shared/metrics';
 import type { TrayTemp } from '../shared/types';
 
@@ -234,6 +235,7 @@ function start() {
   });
   updater.start();
   refreshTray();
+  registerDrivers();
   ipcMain.handle('update:state', () => updater?.state());
   ipcMain.handle('update:check', () => updater?.check(true));
   ipcMain.on('update:ask', () => void updater?.ask());
