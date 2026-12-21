@@ -201,7 +201,7 @@ Dwa tryby czujników:
 
 Po każdym etapie podaj użytkownikowi konkretne kroki testu.
 
-## Poprawki 2026-12-21 (powiadomienia, czytelność, tryb zwykły/zaawansowany)
+## Poprawki 2026-12-21, wydane jako 1.2.0 (powiadomienia, czytelność, tryb zwykły/zaawansowany)
 - **Powiadomienia**: wszystkie przez `main/toast.ts` (`toast(opts, target)`), który trzyma referencje (inaczej GC gubi `click`). Kliknięcie: `showAt(target)` → okno na wierzch + IPC `nav:go` (`NavTarget`: SMART → Dyski, WHEA/TDR/awaria → Stabilność, dławienie/alarm → Pulpit, watchdog → Wentylatory, aktualizacja → okno aktualizacji). Okno w trybie zwykłym mapuje zakładkę na odpowiednik.
 - **Przyczyna ekranu „To run a local app…”**: Electron sam tworzy skrót `%APPDATA%\…\Start Menu\Programs\Electron.lnk` (cel `node_modules\electron\dist\electron.exe`, bez argumentów) z AUMID aplikacji. Ten sam AUMID w kilku skrótach sprawiał, że Windows uruchamiał goły electron.exe. Teraz dev ma AUMID `pl.santanapc.app.dev`, a wersja zainstalowana przy starcie usuwa taki stary skrót (`cleanupDevShortcut`). U użytkownika usunięty ręcznie 2026-12-21.
 - **Czytelność**: jaśniejsze `--text-2`/`--text-3`, wszystkie rozmiary czcionek +1–2 px, menu 14 px, body 14 px. Baner „Wykryto anti-cheat” usunięty; w trybie zaawansowanym jest klikalna plakietka w pasku tytułu, a w Ustawieniach sekcja „Czujniki”.
