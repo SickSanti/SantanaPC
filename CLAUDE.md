@@ -200,3 +200,10 @@ Dwa tryby czujników:
 8. Dystrybucja: paczka `.santanapc` (gzip JSON, zanonimizowana) z trybem podglądu tylko do odczytu. Gotowe, wydane jako 1.1.0, przetestowane przez użytkownika 2026-12-12.
 
 Po każdym etapie podaj użytkownikowi konkretne kroki testu.
+
+## Poprawki 2026-12-21 (powiadomienia, czytelność, tryb zwykły/zaawansowany)
+- **Powiadomienia**: wszystkie przez `main/toast.ts` (`toast(opts, target)`), który trzyma referencje (inaczej GC gubi `click`). Kliknięcie: `showAt(target)` → okno na wierzch + IPC `nav:go` (`NavTarget`: SMART → Dyski, WHEA/TDR/awaria → Stabilność, dławienie/alarm → Pulpit, watchdog → Wentylatory, aktualizacja → okno aktualizacji). Okno w trybie zwykłym mapuje zakładkę na odpowiednik.
+- **Przyczyna ekranu „To run a local app…”**: Electron sam tworzy skrót `%APPDATA%\…\Start Menu\Programs\Electron.lnk` (cel `node_modules\electron\dist\electron.exe`, bez argumentów) z AUMID aplikacji. Ten sam AUMID w kilku skrótach sprawiał, że Windows uruchamiał goły electron.exe. Teraz dev ma AUMID `pl.santanapc.app.dev`, a wersja zainstalowana przy starcie usuwa taki stary skrót (`cleanupDevShortcut`). U użytkownika usunięty ręcznie 2026-12-21.
+- **Czytelność**: jaśniejsze `--text-2`/`--text-3`, wszystkie rozmiary czcionek +1–2 px, menu 14 px, body 14 px. Baner „Wykryto anti-cheat” usunięty; w trybie zaawansowanym jest klikalna plakietka w pasku tytułu, a w Ustawieniach sekcja „Czujniki”.
+- **Tryb zwykły** (`settings.advanced` false, domyślnie): menu Pulpit / Zdrowie i problemy (`health`: wnioski Stabilności + dyski w wersji prostej + eksport) / Wentylatory (4 kafelki profili) / Konfiguracja i sterowniki (`setup`: Audyt + Sterowniki w wersji `simple`) / Ustawienia. Pulpit: `views/SimpleDashboard.tsx`. Pasek tytułu bez plakietek, bez stopki. Tryb zaawansowany = dawne pełne menu.
+- Podgląd UI bez zatrzymywania zainstalowanej wersji: `electron . --user-data-dir=<tmp> --remote-debugging-port=9333` z `settings.json` `{"mode":"safe","elevate":false,"welcomed":true}` (osobna blokada jednej instancji, bez administratora).

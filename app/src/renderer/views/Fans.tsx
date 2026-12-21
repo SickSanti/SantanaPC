@@ -37,7 +37,7 @@ export function displayName(ch: FanView): string {
 
 const hasFan = (c: FanView) => (c.rpm ?? 0) > 0 || (c.calibration?.maxRpm ?? 0) > 0 || !!c.config.role;
 
-export function Fans() {
+export function Fans({ advanced = true, onAdvanced }: { advanced?: boolean; onAdvanced?: () => void }) {
   const [st, setSt] = useState<FanState | null>(null);
   const [showEmpty, setShowEmpty] = useState(false);
   useEffect(() => {
@@ -45,14 +45,16 @@ export function Fans() {
     return window.santana.onFans(setSt);
   }, []);
 
-  if (!st) return <div className="panel px-5 py-6 text-[13px] text-[var(--text-2)]">Czekam na czujniki…</div>;
+  if (!st) return <div className="panel px-5 py-6 text-[14px] text-[var(--text-2)]">Czekam na czujniki…</div>;
   if (!st.available)
     return (
-      <div className="panel px-5 py-5 text-[13px] leading-relaxed text-[var(--text-2)]">
+      <div className="panel px-5 py-5 text-[14px] leading-relaxed text-[var(--text-2)]">
         Nie znaleziono wentylatorów, którymi można sterować.
         {st.note ? <p className="pt-2">{st.note}</p> : <p className="pt-2">Na wielu laptopach wentylatorami steruje wyłącznie producent — wtedy SantanaPC może je tylko odczytywać.</p>}
       </div>
     );
+
+  if (!advanced) return <SimpleFans st={st} onAdvanced={onAdvanced} />;
 
   const active = st.channels.filter(hasFan);
   const empty = st.channels.filter((c) => !hasFan(c));
@@ -74,14 +76,14 @@ export function Fans() {
             Przywróć BIOS
           </button>
         )}
-        <span className="num ml-auto flex gap-4 text-[12px] text-[var(--text-2)]">
+        <span className="num ml-auto flex gap-4 text-[13px] text-[var(--text-2)]">
           <span>CPU {st.cpuTemp != null ? `${st.cpuTemp.toFixed(0)} °C` : '—'}</span>
           <span>GPU {st.gpuTemp != null ? `${st.gpuTemp.toFixed(0)} °C` : '—'}</span>
         </span>
       </div>
 
       {st.auto && (
-        <div className="panel flex items-center gap-2.5 px-4 py-2.5 text-[12px]" style={{ borderColor: 'rgb(125 211 252 / 0.35)' }}>
+        <div className="panel flex items-center gap-2.5 px-4 py-2.5 text-[13px]" style={{ borderColor: 'rgb(125 211 252 / 0.35)' }}>
           <span className="dot live" style={{ background: 'var(--accent)' }} />
           <span className="flex-1 text-[var(--text-2)]">
             Profil automatyczny <span className="text-[var(--text)]">{PROFILE_LABEL[st.auto.profile]}</span> — {st.auto.trigger}
@@ -96,31 +98,31 @@ export function Fans() {
       <Conflicts list={st.conflicts} controlling={st.profile !== 'bios'} />
 
       {st.emergency && (
-        <div className="panel flex items-center gap-2.5 px-4 py-3 text-[13px]" style={{ borderColor: 'rgb(255 59 79 / 0.45)' }}>
+        <div className="panel flex items-center gap-2.5 px-4 py-3 text-[14px]" style={{ borderColor: 'rgb(255 59 79 / 0.45)' }}>
           <span className="dot crit" /> Wysoka temperatura — sterowane wentylatory pracują na 100%, dopóki temperatura nie spadnie.
         </div>
       )}
       {st.recoveredFromCrash && (
-        <div className="panel flex items-start gap-2.5 px-4 py-3 text-[12px] leading-relaxed text-[var(--text-2)]">
+        <div className="panel flex items-start gap-2.5 px-4 py-3 text-[13px] leading-relaxed text-[var(--text-2)]">
           <span className="dot warn mt-1.5" />
           Poprzednia sesja zakończyła się, gdy SantanaPC sterowało wentylatorami. Jeśli któryś pracuje dziwnie w profilu BIOS — uruchom komputer ponownie, BIOS przejmie je wtedy w pełni.
         </div>
       )}
       {st.note && (
-        <div className="panel flex items-start gap-2.5 px-4 py-3 text-[12px] text-[var(--text-2)]">
+        <div className="panel flex items-start gap-2.5 px-4 py-3 text-[13px] text-[var(--text-2)]">
           <span className="dot warn mt-1" /> {st.note}
         </div>
       )}
       {st.lastEvent && Date.now() - st.lastEvent.at < 60_000 && st.lastEvent.kind !== 'emergency' && (
-        <div className="panel px-4 py-2.5 text-[12px] text-[var(--text-2)]">{st.lastEvent.message}</div>
+        <div className="panel px-4 py-2.5 text-[13px] text-[var(--text-2)]">{st.lastEvent.message}</div>
       )}
       {st.profile === 'bios' ? (
-        <p className="text-[12px] leading-relaxed text-[var(--text-3)]">
+        <p className="text-[13px] leading-relaxed text-[var(--text-3)]">
           Profil BIOS: SantanaPC niczym nie steruje, tylko pokazuje obroty. Nadaj wentylatorom role, a potem wybierz Cichy, Zrównoważony albo Wydajny.
         </p>
       ) : (
         !active.some((c) => c.config.role && c.config.role !== 'pump' && c.config.role !== 'none') && (
-          <p className="text-[12px] leading-relaxed text-[var(--warn)]">Żaden wentylator nie ma jeszcze roli — wszystkimi nadal steruje BIOS. Wybierz rolę przy wentylatorze poniżej.</p>
+          <p className="text-[13px] leading-relaxed text-[var(--warn)]">Żaden wentylator nie ma jeszcze roli — wszystkimi nadal steruje BIOS. Wybierz rolę przy wentylatorze poniżej.</p>
         )
       )}
 
@@ -135,19 +137,97 @@ export function Fans() {
         <section className="panel">
           <button className="flex w-full items-center justify-between px-4 py-3 text-left" onClick={() => setShowEmpty((v) => !v)}>
             <span className="label">Puste złącza ({empty.length})</span>
-            <span className="text-[11px] text-[var(--text-3)]">{showEmpty ? 'Zwiń' : 'Pokaż'}</span>
+            <span className="text-[12px] text-[var(--text-3)]">{showEmpty ? 'Zwiń' : 'Pokaż'}</span>
           </button>
           {showEmpty &&
             empty.map((ch) => (
-              <div key={ch.id} className="flex items-center gap-3 border-t border-[var(--line)] px-4 py-2.5 text-[12px]">
+              <div key={ch.id} className="flex items-center gap-3 border-t border-[var(--line)] px-4 py-2.5 text-[13px]">
                 <span className="text-[var(--text-2)]">{displayName(ch)}</span>
                 <span className="text-[var(--text-3)]">{ch.hardware} · 0 obr./min</span>
-                <button className="btn btn-ghost ml-auto h-7 text-[11px]" disabled={ch.busy} onClick={() => window.santana.fansCalibrate(ch.id)}>
+                <button className="btn btn-ghost ml-auto h-7 text-[12px]" disabled={ch.busy} onClick={() => window.santana.fansCalibrate(ch.id)}>
                   Sprawdź, czy coś tu jest
                 </button>
               </div>
             ))}
         </section>
+      )}
+    </div>
+  );
+}
+
+// ---------- tryb zwykły: tylko gotowe profile ----------
+
+const PROFILE_DESC: Record<FanProfile, string> = {
+  bios: 'Wentylatorami steruje płyta główna, tak jak bez SantanaPC.',
+  quiet: 'Jak najciszej. Wentylatory przyspieszają dopiero przy wyższej temperaturze.',
+  balanced: 'Rozsądny kompromis między hałasem a temperaturą. Dobry na co dzień.',
+  performance: 'Najchłodniej. Wentylatory kręcą się szybciej już przy niewielkim obciążeniu.',
+};
+
+function SimpleFans({ st, onAdvanced }: { st: FanState; onAdvanced?: () => void }) {
+  const controlled = st.channels.some((c) => c.config.role && c.config.role !== 'pump' && c.config.role !== 'none');
+  const t = (v: number | null) => (v != null ? `${v.toFixed(0)}°C` : '—');
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+        {PROFILES.map((p) => {
+          const on = st.profile === p;
+          return (
+            <button
+              key={p}
+              onClick={() => window.santana.fansSetProfile(p)}
+              className="panel flex flex-col items-start gap-2 px-5 py-5 text-left transition-colors hover:border-[var(--line-2)]"
+              style={on ? { borderColor: 'var(--accent)', background: 'var(--panel-2)', boxShadow: 'inset 0 0 0 1px var(--accent)' } : undefined}
+            >
+              <span className="flex w-full items-center justify-between gap-2">
+                <span className="text-[18px] font-semibold">{PROFILE_LABEL[p]}</span>
+                {on && <span className="text-[13px] text-[var(--accent)]">wybrany</span>}
+              </span>
+              <span className="text-[14px] leading-snug text-[var(--text-2)]">{PROFILE_DESC[p]}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <section className="panel flex flex-wrap items-center gap-x-10 gap-y-3 px-6 py-4">
+        <div>
+          <div className="text-[13px] text-[var(--text-2)]">Procesor</div>
+          <div className="num text-[30px] font-medium">{t(st.cpuTemp)}</div>
+        </div>
+        <div>
+          <div className="text-[13px] text-[var(--text-2)]">Karta graficzna</div>
+          <div className="num text-[30px] font-medium">{t(st.gpuTemp)}</div>
+        </div>
+        {st.auto && (
+          <div className="min-w-[240px] flex-1 text-[14px] text-[var(--text-2)]">
+            Teraz działa profil <b className="text-[var(--text)]">{PROFILE_LABEL[st.auto.profile]}</b>, bo działa {st.auto.trigger}.
+          </div>
+        )}
+      </section>
+
+      {st.emergency && (
+        <div className="panel flex items-center gap-3 px-5 py-4 text-[14px]" style={{ borderColor: 'rgb(255 59 79 / 0.45)' }}>
+          <span className="dot crit" /> Wysoka temperatura: wentylatory pracują na 100%, dopóki komputer się nie schłodzi.
+        </div>
+      )}
+      {st.profile !== 'bios' && !controlled && (
+        <div className="panel flex flex-wrap items-center gap-3 px-5 py-4 text-[14px]" style={{ borderColor: 'rgb(245 182 74 / 0.4)' }}>
+          <span className="dot warn" />
+          <span className="flex-1 text-[var(--text-2)]">
+            Wentylatory nie są jeszcze przypisane (procesor, obudowa, karta graficzna), więc nadal steruje nimi BIOS. Ustawisz to raz w trybie zaawansowanym.
+          </span>
+          {onAdvanced && (
+            <button className="btn" onClick={onAdvanced}>
+              Włącz tryb zaawansowany
+            </button>
+          )}
+        </div>
+      )}
+      {st.conflicts.length > 0 && st.profile !== 'bios' && (
+        <div className="panel flex items-center gap-3 px-5 py-4 text-[14px] text-[var(--text-2)]" style={{ borderColor: 'rgb(245 182 74 / 0.4)' }}>
+          <span className="dot warn" />
+          {st.conflicts.map((x) => x.product).join(', ')} też steruje wentylatorami. Zamknij go albo wybierz profil BIOS.
+        </div>
       )}
     </div>
   );
@@ -168,7 +248,7 @@ function FanCard({ ch, profile, busyOther, sensors }: { ch: FanView; profile: Cu
       <div className="flex flex-wrap items-center gap-3 px-4 pt-3.5 pb-3">
         <span className={`dot ${ch.managed ? 'live' : ''}`} style={ch.managed ? undefined : { background: 'var(--text-3)' }} />
         <input
-          className="min-w-0 flex-1 bg-transparent text-[14px] font-medium outline-none focus:underline"
+          className="min-w-0 flex-1 bg-transparent text-[15px] font-medium outline-none focus:underline"
           value={name}
           maxLength={40}
           onChange={(e) => setName(e.target.value)}
@@ -178,15 +258,15 @@ function FanCard({ ch, profile, busyOther, sensors }: { ch: FanView; profile: Cu
         />
         <span className="num text-[20px] font-medium tabular-nums">
           {ch.rpm != null ? Math.round(ch.rpm).toLocaleString('pl-PL') : '—'}
-          <span className="pl-1 text-[11px] text-[var(--text-3)]">obr./min</span>
+          <span className="pl-1 text-[12px] text-[var(--text-3)]">obr./min</span>
         </span>
-        <span className="num w-[120px] text-right text-[12px] text-[var(--text-2)]">
+        <span className="num w-[120px] text-right text-[13px] text-[var(--text-2)]">
           moc {ch.duty != null ? `${Math.round(ch.duty)}%` : '—'}
           {ch.managed && ch.target != null && Math.abs(ch.target - (ch.duty ?? 0)) >= 2 && <span className="text-[var(--text-3)]"> → {ch.target}%</span>}
         </span>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--line)] px-4 py-2.5 text-[12px]">
+      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--line)] px-4 py-2.5 text-[13px]">
         <span className="text-[var(--text-3)]">Rola</span>
         <select className="sel" value={role ?? ''} onChange={(e) => window.santana.fansSetChannel(ch.id, { role: e.target.value as FanRole })}>
           {!role && <option value="">— wybierz —</option>}
@@ -211,24 +291,24 @@ function FanCard({ ch, profile, busyOther, sensors }: { ch: FanView; profile: Cu
           </>
         )}
         <span className="ml-auto flex gap-2">
-          <button className="btn btn-ghost h-7 text-[11px]" disabled={ch.busy || busyOther} onClick={() => window.santana.fansIdentify(ch.id)} title="Rozkręca ten wentylator na 5 sekund">
+          <button className="btn btn-ghost h-7 text-[12px]" disabled={ch.busy || busyOther} onClick={() => window.santana.fansIdentify(ch.id)} title="Rozkręca ten wentylator na 5 sekund">
             Pokaż, który to
           </button>
           {calibrating ? (
-            <button className="btn h-7 text-[11px]" onClick={() => window.santana.fansCancelCalibration()}>
+            <button className="btn h-7 text-[12px]" onClick={() => window.santana.fansCancelCalibration()}>
               Przerwij kalibrację
             </button>
           ) : (
-            <button className="btn h-7 text-[11px]" disabled={ch.busy || busyOther || !ch.fanSensorId} onClick={() => window.santana.fansCalibrate(ch.id)} title="Mierzy obroty przy różnych mocach (ok. 1 minuty)">
+            <button className="btn h-7 text-[12px]" disabled={ch.busy || busyOther || !ch.fanSensorId} onClick={() => window.santana.fansCalibrate(ch.id)} title="Mierzy obroty przy różnych mocach (ok. 1 minuty)">
               {cal?.phase === 'done' ? 'Kalibruj ponownie' : 'Kalibruj'}
             </button>
           )}
         </span>
       </div>
 
-      {role === 'pump' && <div className="border-t border-[var(--line)] px-4 py-2.5 text-[12px] text-[var(--text-2)]">Pompą zawsze steruje BIOS — zbyt wolna pompa grozi przegrzaniem procesora.</div>}
-      {role === 'gpu' && !profile && <div className="border-t border-[var(--line)] px-4 py-2.5 text-[12px] text-[var(--text-3)]">W profilu BIOS wentylatorami karty steruje sterownik karty.</div>}
-      {ch.busy && !calibrating && <div className="border-t border-[var(--line)] px-4 py-2.5 text-[12px] text-[var(--text-2)]">Rozkręcam na 5 sekund — posłuchaj albo zajrzyj do obudowy.</div>}
+      {role === 'pump' && <div className="border-t border-[var(--line)] px-4 py-2.5 text-[13px] text-[var(--text-2)]">Pompą zawsze steruje BIOS — zbyt wolna pompa grozi przegrzaniem procesora.</div>}
+      {role === 'gpu' && !profile && <div className="border-t border-[var(--line)] px-4 py-2.5 text-[13px] text-[var(--text-3)]">W profilu BIOS wentylatorami karty steruje sterownik karty.</div>}
+      {ch.busy && !calibrating && <div className="border-t border-[var(--line)] px-4 py-2.5 text-[13px] text-[var(--text-2)]">Rozkręcam na 5 sekund — posłuchaj albo zajrzyj do obudowy.</div>}
 
       {cal && (cal.phase === 'running' || cal.points.length > 0 || cal.message) && <CalibrationView cal={cal} running={calibrating} />}
 
@@ -267,7 +347,7 @@ function Smoothing({ ch, sensors }: { ch: FanView; sensors: FanState['tempSensor
     window.santana.fansSetChannel(ch.id, { sensors: [...next] });
   };
   return (
-    <div className="border-t border-[var(--line)] px-4 py-2.5 text-[12px]">
+    <div className="border-t border-[var(--line)] px-4 py-2.5 text-[13px]">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <label className="flex items-center gap-2" title="Wentylator zwalnia dopiero, gdy temperatura spadnie o tyle stopni. Krótkie skoki obciążenia nie „pompują” obrotów.">
           <span className="text-[var(--text-3)]">Histereza</span>
@@ -279,7 +359,7 @@ function Smoothing({ ch, sensors }: { ch: FanView; sensors: FanState['tempSensor
           <input type="range" min={1} max={10} step={0.5} defaultValue={resp} key={`r${resp}`} onPointerUp={(e) => window.santana.fansSetChannel(ch.id, { response: Number((e.target as HTMLInputElement).value) })} onKeyUp={(e) => window.santana.fansSetChannel(ch.id, { response: Number((e.target as HTMLInputElement).value) })} />
           <span className="num w-[36px] text-[var(--text-2)]">{resp} s</span>
         </label>
-        {ch.sourceTemp != null && <span className="num ml-auto text-[11px] text-[var(--text-3)]">temperatura dla krzywej: {ch.sourceTemp.toFixed(1)} °C</span>}
+        {ch.sourceTemp != null && <span className="num ml-auto text-[12px] text-[var(--text-3)]">temperatura dla krzywej: {ch.sourceTemp.toFixed(1)} °C</span>}
       </div>
       {custom && (
         <div className="pt-2.5">
@@ -294,12 +374,12 @@ function Smoothing({ ch, sensors }: { ch: FanView; sensors: FanState['tempSensor
           <div className="scroll grid max-h-[180px] gap-x-6 overflow-y-auto" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' }}>
             {groups.map(([hw, list]) => (
               <div key={hw} className="py-1">
-                <div className="truncate pb-0.5 text-[11px] text-[var(--text-3)]">{hw}</div>
+                <div className="truncate pb-0.5 text-[12px] text-[var(--text-3)]">{hw}</div>
                 {list.map((s) => (
                   <label key={s.id} className="flex items-center gap-2 py-0.5">
                     <input type="checkbox" checked={chosen.has(s.id)} onChange={() => toggle(s.id)} />
                     <span className="flex-1 truncate text-[var(--text-2)]">{s.name}</span>
-                    <span className="num text-[11px] text-[var(--text-3)]">{s.value != null ? `${s.value.toFixed(0)} °C` : '—'}</span>
+                    <span className="num text-[12px] text-[var(--text-3)]">{s.value != null ? `${s.value.toFixed(0)} °C` : '—'}</span>
                   </label>
                 ))}
               </div>
@@ -322,7 +402,7 @@ function CalibrationView({ cal, running }: { cal: NonNullable<FanView['calibrati
   const y = (r: number) => H - 4 - (r / maxRpm) * (H - 12);
   return (
     <div className="flex flex-wrap items-center gap-4 border-t border-[var(--line)] px-4 py-3">
-      <div className="min-w-[220px] flex-1 text-[12px] leading-relaxed">
+      <div className="min-w-[220px] flex-1 text-[13px] leading-relaxed">
         <div className="label pb-1">Kalibracja</div>
         {running && (
           <div className="mb-2 h-1 w-full overflow-hidden rounded bg-[var(--line)]">
@@ -331,7 +411,7 @@ function CalibrationView({ cal, running }: { cal: NonNullable<FanView['calibrati
         )}
         <div className={cal.phase === 'aborted' || cal.phase === 'error' ? 'text-[var(--warn)]' : 'text-[var(--text-2)]'}>{cal.message}</div>
         {cal.phase === 'done' && cal.maxRpm ? (
-          <div className="num pt-1 text-[11px] text-[var(--text-3)]">
+          <div className="num pt-1 text-[12px] text-[var(--text-3)]">
             zakres {Math.round(Math.min(...pts.filter((p) => p.rpm > 0).map((p) => p.rpm)))}–{Math.round(cal.maxRpm)} obr./min ·{' '}
             {pts.some((p) => p.rpm === 0)
               ? `zatrzymuje się poniżej ${cal.stopDuty}%${cal.startDuty ? `, rusza od ${cal.startDuty}%` : ''}`
@@ -348,10 +428,10 @@ function CalibrationView({ cal, running }: { cal: NonNullable<FanView['calibrati
               <title>{`${p.duty}% → ${Math.round(p.rpm)} obr./min`}</title>
             </circle>
           ))}
-          <text x={4} y={10} className="num" fontSize={9} fill="var(--text-3)">
+          <text x={4} y={10} className="num" fontSize={11} fill="var(--text-3)">
             {Math.round(maxRpm)} obr./min
           </text>
-          <text x={W - 4} y={H - 7} textAnchor="end" className="num" fontSize={9} fill="var(--text-3)">
+          <text x={W - 4} y={H - 7} textAnchor="end" className="num" fontSize={11} fill="var(--text-3)">
             100%
           </text>
         </svg>
@@ -420,12 +500,12 @@ function CurveEditor({ ch, profile }: { ch: FanView; profile: CurveProfile }) {
           Krzywa — profil {PROFILE_LABEL[profile]}
           {custom ? ' (własna)' : ''}
         </span>
-        <span className="flex items-center gap-3 text-[11px] text-[var(--text-3)]">
+        <span className="flex items-center gap-3 text-[12px] text-[var(--text-3)]">
           <span className="num">
             {hover != null ? `${Math.round(hover)} °C → ${Math.round(effective(hover))}%` : temp != null ? `teraz ${Math.round(temp)} °C (${SOURCE_LABEL[ch.config.source ?? 'max']})` : ''}
           </span>
           {custom && (
-            <button className="btn btn-ghost h-6 px-2 text-[11px]" onClick={() => window.santana.fansSetCurve(ch.id, profile, null)}>
+            <button className="btn btn-ghost h-6 px-2 text-[12px]" onClick={() => window.santana.fansSetCurve(ch.id, profile, null)}>
               Przywróć domyślną
             </button>
           )}
@@ -447,13 +527,13 @@ function CurveEditor({ ch, profile }: { ch: FanView; profile: CurveProfile }) {
         {[0, 25, 50, 75, 100].map((d) => (
           <g key={d}>
             <line x1={pad.l} x2={W - pad.r} y1={y(d)} y2={y(d)} stroke="var(--line)" />
-            <text x={pad.l - 6} y={y(d) + 3} textAnchor="end" fontSize={10} fill="var(--text-3)" className="num">
+            <text x={pad.l - 6} y={y(d) + 3} textAnchor="end" fontSize={11} fill="var(--text-3)" className="num">
               {d}%
             </text>
           </g>
         ))}
         {[20, 30, 40, 50, 60, 70, 80, 90, 100].map((t) => (
-          <text key={t} x={x(t)} y={H - 6} textAnchor="middle" fontSize={10} fill="var(--text-3)" className="num">
+          <text key={t} x={x(t)} y={H - 6} textAnchor="middle" fontSize={11} fill="var(--text-3)" className="num">
             {t}°
           </text>
         ))}
@@ -495,7 +575,7 @@ function CurveEditor({ ch, profile }: { ch: FanView; profile: CurveProfile }) {
           </circle>
         ))}
       </svg>
-      <div className="flex items-center gap-4 pt-1 text-[11px] text-[var(--text-3)]">
+      <div className="flex items-center gap-4 pt-1 text-[12px] text-[var(--text-3)]">
         <span className="flex items-center gap-1.5">
           <span className="inline-block h-[2px] w-4 bg-[var(--series)]" /> krzywa (przeciągnij punkty)
         </span>

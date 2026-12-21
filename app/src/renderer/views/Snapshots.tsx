@@ -106,14 +106,14 @@ export function Snapshots() {
           <button className="btn" onClick={create} disabled={creating}>
             {creating ? 'Zapisuję (kilka sekund)…' : 'Zapisz stan teraz'}
           </button>
-          <div className="text-[11px] leading-snug text-[var(--text-3)]">
+          <div className="text-[12px] leading-snug text-[var(--text-3)]">
             Zapisuje: BIOS, sterownik GPU, średnie temperatury z ostatniej minuty, liczniki SMART, awarie z 30 dni i wynik audytu. Najlepiej zrobić ją w spoczynku.
           </div>
         </div>
         )}
 
         <div className="label px-1 pt-2">Zapisane ({list.length})</div>
-        {list.length === 0 && <div className="px-1 text-[12px] text-[var(--text-3)]">Brak migawek.</div>}
+        {list.length === 0 && <div className="px-1 text-[13px] text-[var(--text-3)]">Brak migawek.</div>}
         {list.map((s) => (
           <div
             key={s.id}
@@ -121,11 +121,11 @@ export function Snapshots() {
             style={{ borderColor: s.id === aId ? 'var(--line-2)' : 'transparent', background: s.id === aId ? 'var(--panel-2)' : 'transparent' }}
           >
             <button className="min-w-0 flex-1 text-left" onClick={() => setAId(s.id)}>
-              <span className="block truncate text-[12px]">{s.name}</span>
-              <span className="num block text-[11px] text-[var(--text-3)]">{when(s.createdAt)}</span>
+              <span className="block truncate text-[13px]">{s.name}</span>
+              <span className="num block text-[12px] text-[var(--text-3)]">{when(s.createdAt)}</span>
             </button>
             {!ro && (
-              <button className="btn btn-ghost h-6 px-1.5 text-[11px] opacity-0 group-hover:opacity-100" onClick={() => remove(s.id)} title="Usuń migawkę">
+              <button className="btn btn-ghost h-6 px-1.5 text-[12px] opacity-0 group-hover:opacity-100" onClick={() => remove(s.id)} title="Usuń migawkę">
                 Usuń
               </button>
             )}
@@ -135,13 +135,13 @@ export function Snapshots() {
 
       <div className="flex min-w-0 flex-col gap-3">
         {!aId ? (
-          <div className="panel px-5 py-6 text-[13px] leading-relaxed text-[var(--text-2)]">
+          <div className="panel px-5 py-6 text-[14px] leading-relaxed text-[var(--text-2)]">
             {ro ? 'Paczka nie zawiera migawek.' : <>Zapisz migawkę przed zmianą (nowy sterownik, wymiana dysku, aktualizacja BIOS-u, czyszczenie DDU). Po zmianie porównasz ją z bieżącym stanem i zobaczysz konkretne
             różnice: temperatury, liczniki SMART, liczbę awarii.</>}
           </div>
         ) : (
           <>
-            <div className="panel flex flex-wrap items-center gap-3 px-4 py-3 text-[12px]">
+            <div className="panel flex flex-wrap items-center gap-3 px-4 py-3 text-[13px]">
               <span className="text-[var(--text-3)]">Porównaj</span>
               <select className="sel" value={aId} onChange={(e) => setAId(e.target.value)}>
                 {list.map((s) => (
@@ -162,21 +162,21 @@ export function Snapshots() {
                   ))}
               </select>
               {bId === NOW && !ro && (
-                <button className="btn btn-ghost h-7 text-[11px]" onClick={loadB} disabled={loadingB}>
+                <button className="btn btn-ghost h-7 text-[12px]" onClick={loadB} disabled={loadingB}>
                   Odśwież
                 </button>
               )}
-              <button className="ml-auto flex items-center gap-2 text-[12px] text-[var(--text-2)]" onClick={() => setOnlyDiff(!onlyDiff)}>
+              <button className="ml-auto flex items-center gap-2 text-[13px] text-[var(--text-2)]" onClick={() => setOnlyDiff(!onlyDiff)}>
                 Tylko różnice
                 <span className="switch" data-on={onlyDiff} />
               </button>
             </div>
 
-            {(!a || !b) && <div className="panel px-5 py-6 text-[13px] text-[var(--text-2)]">{loadingB ? 'Zbieram bieżący stan (kilka sekund)…' : 'Wczytuję…'}</div>}
+            {(!a || !b) && <div className="panel px-5 py-6 text-[14px] text-[var(--text-2)]">{loadingB ? 'Zbieram bieżący stan (kilka sekund)…' : 'Wczytuję…'}</div>}
 
             {a && b && (
               <>
-                <div className="flex flex-wrap gap-2 text-[12px]">
+                <div className="flex flex-wrap gap-2 text-[13px]">
                   <Badge color="var(--ok)" n={sum.better} label="lepiej" />
                   <Badge color="var(--crit)" n={sum.worse} label="gorzej" />
                   <Badge color="var(--accent)" n={sum.changed} label="zmian" />
@@ -187,14 +187,14 @@ export function Snapshots() {
                   return (
                     <section key={sec.title} className="panel overflow-hidden">
                       <div className="label px-4 pt-3 pb-2">{sec.title}</div>
-                      <div className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)_90px] gap-x-3 px-4 pb-1 text-[11px] text-[var(--text-3)]">
+                      <div className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)_90px] gap-x-3 px-4 pb-1 text-[12px] text-[var(--text-3)]">
                         <span />
                         <span className="truncate">{a.name}</span>
                         <span className="truncate">{b.id === a.id ? '' : bId === NOW ? 'Teraz' : b.name}</span>
                         <span />
                       </div>
                       {rows.map((r, i) => (
-                        <div key={i} className="row grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)_90px] items-baseline gap-x-3 border-t border-[var(--line)] px-4 py-1.5 text-[12px]">
+                        <div key={i} className="row grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)_90px] items-baseline gap-x-3 border-t border-[var(--line)] px-4 py-1.5 text-[13px]">
                           <span className="truncate text-[var(--text-2)]" title={r.label}>
                             {r.label}
                           </span>
@@ -204,7 +204,7 @@ export function Snapshots() {
                           <span className="num truncate" title={r.b} style={{ color: r.change === 'same' ? 'var(--text-2)' : CHANGE_STYLE[r.change].color }}>
                             {r.b}
                           </span>
-                          <span className="num text-right text-[11px]" style={{ color: CHANGE_STYLE[r.change].color }}>
+                          <span className="num text-right text-[12px]" style={{ color: CHANGE_STYLE[r.change].color }}>
                             {r.delta ?? CHANGE_STYLE[r.change].label}
                           </span>
                         </div>
@@ -212,9 +212,9 @@ export function Snapshots() {
                     </section>
                   );
                 })}
-                {onlyDiff && sum.better + sum.worse + sum.changed === 0 && <div className="panel px-5 py-5 text-[13px] text-[var(--text-2)]">Brak różnic.</div>}
+                {onlyDiff && sum.better + sum.worse + sum.changed === 0 && <div className="panel px-5 py-5 text-[14px] text-[var(--text-2)]">Brak różnic.</div>}
                 {(a.idle.busy || b.idle.busy) && (
-                  <div className="px-1 text-[11px] text-[var(--text-3)]">
+                  <div className="px-1 text-[12px] text-[var(--text-3)]">
                     Uwaga: {a.idle.busy && b.idle.busy ? 'obie migawki' : a.idle.busy ? `migawka „${a.name}”` : 'stan bieżący'} powstały pod obciążeniem — temperatury nie są
                     porównywalne ze spoczynkiem.
                   </div>

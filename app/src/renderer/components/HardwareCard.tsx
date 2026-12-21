@@ -20,7 +20,7 @@ export function HardwareCard({ hw, raw, mode }: { hw: Hardware; raw: boolean; mo
       <div className="flex items-start justify-between gap-3 px-4 pt-3.5">
         <div className="min-w-0">
           <div className="label">{CATEGORY_LABEL[cat] ?? hw.type}</div>
-          <div className="truncate pt-0.5 text-[14px] font-medium" title={hw.name}>
+          <div className="truncate pt-0.5 text-[15px] font-medium" title={hw.name}>
             {hw.name.trim()}
           </div>
         </div>
@@ -35,7 +35,7 @@ export function HardwareCard({ hw, raw, mode }: { hw: Hardware; raw: boolean; mo
             const lvl = tempLevel(hw, h.sensor);
             return (
               <div key={h.sensor.id} className="min-w-0">
-                <div className="truncate text-[11px] text-[var(--text-3)]">{h.label}</div>
+                <div className="truncate text-[12px] text-[var(--text-3)]">{h.label}</div>
                 <div className={`num truncate pt-0.5 text-[19px] font-medium tracking-tight v-${lvl}`}>{formatValue(h.sensor, h.sensor.value)}</div>
               </div>
             );
@@ -44,14 +44,14 @@ export function HardwareCard({ hw, raw, mode }: { hw: Hardware; raw: boolean; mo
       )}
 
       {cat === 'cpu' && hw.source === 'windows' && mode === 'safe' && (
-        <div className="mx-4 mb-3 rounded-md border border-[var(--line)] px-3 py-2 text-[11px] leading-relaxed text-[var(--text-3)]">
+        <div className="mx-4 mb-3 rounded-md border border-[var(--line)] px-3 py-2 text-[12px] leading-relaxed text-[var(--text-3)]">
           Temperatury i moc CPU, płyty głównej oraz RAM wymagają trybu Pełnego (sterownik PawnIO).
         </div>
       )}
 
       {raw && <SensorTable hw={hw} />}
       {!raw && (
-        <div className="mt-auto border-t border-[var(--line)] px-4 py-1.5 text-[11px] text-[var(--text-3)]">{hw.sensors.length} czujników</div>
+        <div className="mt-auto border-t border-[var(--line)] px-4 py-1.5 text-[12px] text-[var(--text-3)]">{hw.sensors.length} czujników</div>
       )}
     </motion.section>
   );
@@ -68,7 +68,7 @@ function SensorTable({ hw }: { hw: Hardware }) {
 
   return (
     <div className="border-t border-[var(--line)] pb-2">
-      <div className="num grid grid-cols-[1fr_88px_72px_72px] gap-2 px-4 pt-2 pb-1 text-[10px] tracking-wider text-[var(--text-3)] uppercase">
+      <div className="num grid grid-cols-[1fr_88px_72px_72px] gap-2 px-4 pt-2 pb-1 text-[12px] tracking-wider text-[var(--text-3)] uppercase">
         <span />
         <span className="text-right">teraz</span>
         <span className="text-right">min</span>
@@ -80,7 +80,7 @@ function SensorTable({ hw }: { hw: Hardware }) {
           {groups.get(t)!.map((s) => {
             const lvl = tempLevel(hw, s);
             return (
-              <div key={s.id} className="row num grid grid-cols-[1fr_88px_72px_72px] gap-2 px-4 py-[3px] text-[12px]">
+              <div key={s.id} className="row num grid grid-cols-[1fr_88px_72px_72px] gap-2 px-4 py-[3px] text-[13px]">
                 <span className="truncate font-[var(--font-ui)] text-[var(--text-2)]" title={s.id}>
                   {s.name}
                 </span>

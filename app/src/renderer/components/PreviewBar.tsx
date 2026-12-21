@@ -21,23 +21,23 @@ export function PreviewBar({ opened, onClose }: { opened: OpenedPackage; onClose
     ['Tryb SantanaPC', `${hw.mode === 'full' ? 'Pełny' : hw.mode === 'safe' ? 'Anti-Cheat' : '—'}${hw.isAdmin === false ? ', bez administratora' : ''}`],
   ];
   return (
-    <div className="relative z-10 flex-none border-y border-[rgb(125_211_252/0.35)] bg-[rgb(125_211_252/0.08)] px-5 py-2 text-[12px]">
+    <div className="relative z-10 flex-none border-y border-[rgb(125_211_252/0.35)] bg-[rgb(125_211_252/0.08)] px-5 py-2 text-[13px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="dot live" style={{ background: 'var(--accent)' }} />
         <span className="font-medium text-[var(--text)]">Tryb podglądu (tylko do odczytu)</span>
         <span className="num min-w-0 truncate text-[var(--text-2)]" title={fileName}>
           {fileName} · wygenerowano {when(pkg.exportedAt)} · SantanaPC {pkg.appVersion}
         </span>
-        <span className="text-[11px] text-[var(--text-3)]">Twój komputer działa w tle bez zmian.</span>
-        <button className="btn btn-ghost ml-auto h-6 px-2 text-[11px]" onClick={() => setMore(!more)}>
+        <span className="text-[12px] text-[var(--text-3)]">Twój komputer działa w tle bez zmian.</span>
+        <button className="btn btn-ghost ml-auto h-6 px-2 text-[12px]" onClick={() => setMore(!more)}>
           {more ? 'Ukryj sprzęt' : `Sprzęt znajomego${pkg.notes.length ? ` · uwagi: ${pkg.notes.length}` : ''}`}
         </button>
-        <button className="btn h-6 px-2 text-[11px]" onClick={onClose}>
+        <button className="btn h-6 px-2 text-[12px]" onClick={onClose}>
           Zamknij podgląd
         </button>
       </div>
       {more && (
-        <div className="grid gap-x-6 gap-y-0.5 pt-2 pb-1 text-[12px]" style={{ gridTemplateColumns: 'minmax(110px, max-content) 1fr' }}>
+        <div className="grid gap-x-6 gap-y-0.5 pt-2 pb-1 text-[13px]" style={{ gridTemplateColumns: 'minmax(110px, max-content) 1fr' }}>
           {rows.map(([k, v], i) => (
             <div key={i} className="contents">
               <span className="text-[var(--text-3)]">{k}</span>
@@ -68,9 +68,9 @@ export class PreviewBoundary extends Component<{ children: ReactNode; resetKey: 
   render() {
     if (this.state.error)
       return (
-        <div className="panel px-5 py-5 text-[13px] text-[var(--warn)]">
+        <div className="panel px-5 py-5 text-[14px] text-[var(--warn)]">
           Ta część paczki jest uszkodzona albo niepełna i nie da się jej pokazać.
-          <div className="num pt-1 text-[11px] text-[var(--text-3)]">{this.state.error}</div>
+          <div className="num pt-1 text-[12px] text-[var(--text-3)]">{this.state.error}</div>
         </div>
       );
     return this.props.children;

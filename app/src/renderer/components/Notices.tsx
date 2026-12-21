@@ -10,7 +10,7 @@ interface Notice {
   actions?: { label: string; onClick: () => void; primary?: boolean }[];
 }
 
-/** Komunikaty „po ludzku”: brak uprawnień, brak PawnIO, wykryty anti-cheat, awaria sidecara. */
+/** Komunikaty „po ludzku” tylko o realnych problemach: brak uprawnień, brak PawnIO, awaria czujników. */
 export function Notices({ status }: { status: SidecarStatus }) {
   const [pawnBusy, setPawnBusy] = useState(false);
   const [pawn, setPawn] = useState<string | null>(null);
@@ -67,17 +67,8 @@ export function Notices({ status }: { status: SidecarStatus }) {
     list.push({ id: 'notice', level: 'warn', title: 'Uwaga', body: status.notice });
   }
 
-  const active = hello?.antiCheat.filter((a) => a.running) ?? [];
-  if (hello?.mode === 'full' && active.length) {
-    const names = [...new Set(active.map((a) => a.product))].join(', ');
-    list.push({
-      id: 'ac',
-      level: 'info',
-      title: `Wykryto aktywny anti-cheat: ${names}`,
-      body: 'To normalne — podpisany sterownik PawnIO działa razem z anti-cheatem. Tylko jeśli jakaś gra zgłosi konflikt albo nie chce się uruchomić, przełącz na tryb Anti-Cheat (bez temperatur CPU).',
-      actions: [{ label: 'Przełącz na Anti-Cheat', onClick: () => window.santana.setMode('safe') }],
-    });
-  }
+  // Aktywny anti-cheat nie jest problemem (PawnIO działa razem z nim) — zamiast banera jest plakietka w pasku tytułu
+  // (tryb zaawansowany) i informacja w Ustawieniach.
 
   return (
     <div className="flex flex-col gap-2 pt-3">
@@ -99,8 +90,8 @@ export function Notices({ status }: { status: SidecarStatus }) {
               style={n.level === 'info' ? { background: 'var(--accent)' } : undefined}
             />
             <div className="min-w-0 flex-1">
-              <div className="text-[13px] font-medium">{n.title}</div>
-              <div className="pt-0.5 text-[12px] leading-relaxed text-[var(--text-2)]">{n.body}</div>
+              <div className="text-[14px] font-medium">{n.title}</div>
+              <div className="pt-0.5 text-[13px] leading-relaxed text-[var(--text-2)]">{n.body}</div>
               {n.actions && (
                 <div className="flex flex-wrap gap-2 pt-2.5">
                   {n.actions.map((a) => (

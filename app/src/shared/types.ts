@@ -10,6 +10,9 @@ import type { ExportResult, OpenResult } from './package';
 
 export type NotifyKind = 'whea' | 'tdr' | 'throttle' | 'smart';
 
+/** Dokąd prowadzi kliknięcie powiadomienia (okno samo wybiera odpowiednik w trybie zwykłym). */
+export type NavTarget = 'dashboard' | 'disks' | 'diag' | 'recorder' | 'fans' | 'settings';
+
 export type TrayTemp = 'off' | 'cpu' | 'gpu';
 
 export type StressLevel = 'light' | 'medium' | 'high';
@@ -246,6 +249,8 @@ export interface SantanaApi {
   setNotify(patch: Partial<NotifySettings>): Promise<Settings>;
   notifyList(): Promise<NotifyEntry[]>;
   notifyClear(): Promise<void>;
+  /** Pokazuje powiadomienie testowe; false = Windows nie obsługuje powiadomień. */
+  notifyTest(): Promise<boolean>;
   onNotify(cb: (e: NotifyEntry) => void): () => void;
   smartHistory(): Promise<SmartDiskHistory[]>;
   smartAck(key: string): Promise<SmartDiskHistory[]>;
@@ -279,6 +284,8 @@ export interface SantanaApi {
   /** paczka z dwukliku przy starcie (raz) */
   packagePending(): Promise<OpenResult | null>;
   onPackageOpened(cb: (r: OpenResult) => void): () => void;
+  /** Kliknięto powiadomienie: przejdź do zakładki. */
+  onNavigate(cb: (t: NavTarget) => void): () => void;
   /** ścieżka upuszczonego pliku (webUtils) */
   pathForFile(file: File): string;
 }

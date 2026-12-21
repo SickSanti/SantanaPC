@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerMonitor, shell, Tray } from 'electron';
 import { PROFILE_LABEL, type FanProfile } from '../shared/fans';
 import { FanManager } from './fans';
 import path from 'node:path';
@@ -21,8 +21,9 @@ import { temperatureIcon, tierFor } from './tray-icon';
 import { Updater } from './updater';
 import { registerDrivers } from './drivers';
 import { registerPackage } from './package';
+import { appUserModelId, cleanupDevShortcut, initToasts, toast } from './toast';
 import type { Metrics } from '../shared/metrics';
-import type { TrayTemp } from '../shared/types';
+import type { NavTarget, TrayTemp } from '../shared/types';
 
 /*
   SantanaPC — proces główny.
@@ -37,7 +38,9 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', (_e, argv) => {
     if (!pkgApi?.openFromArgv(argv)) showWindow();
   });
-  app.setAppUserModelId('pl.santanapc.app');
+  // Ten sam AUMID co appId w electron-builder (skrót NSIS w Menu Start). W `npm run dev` osobny, żeby skrót
+  // Electron.lnk tworzony przez Electrona dla node_modules\electron nie przejmował powiadomień wersji zainstalowanej.
+  app.setAppUserModelId(appUserModelId());
   app.whenReady().then(start);
 }
 
@@ -112,6 +115,16 @@ function showWindow() {
   win?.show();
   if (win?.isMinimized()) win.restore();
   win?.focus();
+}
+
+/** Kliknięcie powiadomienia: okno na wierzch i przejście do zakładki (także gdy okno dopiero się ładuje). */
+function showAt(target: NavTarget | null) {
+  showWindow();
+  if (!target || !win) return;
+  const w = win;
+  const send = () => w.webContents.send('nav:go', target);
+  if (w.webContents.isLoading()) w.webContents.once('did-finish-load', send);
+  else send();
 }
 
 const baseTrayIcon = () => nativeImage.createFromPath(iconPath()).resize({ width: 16, height: 16, quality: 'best' });
@@ -202,6 +215,8 @@ function setMode(mode: Mode) {
 
 function start() {
   const s = loadSettings();
+  initToasts(showAt, iconPath);
+  cleanupDevShortcut();
 
   // Czarna skrzynka: najpierw odczyt poprzedniej sesji, potem nowy zapis.
   const dataDir = app.getPath('userData');
@@ -220,8 +235,11 @@ function start() {
   );
   sidecar.on('fanEvent', (e) => {
     if (e.kind === 'emergency') stress.stop('Przerwano: alarm termiczny — wentylatory na 100%.');
-    if ((e.kind === 'emergency' || e.kind === 'watchdog') && Notification.isSupported())
-      new Notification({ title: e.kind === 'emergency' ? 'SantanaPC: wysoka temperatura' : 'SantanaPC: wentylatory wróciły do BIOS', body: e.message, icon: iconPath() }).show();
+    if (e.kind === 'emergency' || e.kind === 'watchdog')
+      toast(
+        { title: e.kind === 'emergency' ? 'SantanaPC: wysoka temperatura' : 'SantanaPC: wentylatory wróciły do BIOS', body: e.message },
+        e.kind === 'emergency' ? 'dashboard' : 'fans',
+      );
   });
   powerMonitor.on('suspend', () => {
     stress.stop('Przerwano: uśpienie komputera.');
@@ -232,10 +250,10 @@ function start() {
   createWindow();
   buildTray();
 
-  notifier = new Notifier(dataDir, iconPath, () => showWindow(), (e) => win?.webContents.send('notify:new', e));
+  notifier = new Notifier(dataDir, (e) => win?.webContents.send('notify:new', e));
   notifier.start();
   let lastPhase = '';
-  updater = new Updater(() => win, () => showWindow(), iconPath, (u) => {
+  updater = new Updater(() => win, () => showWindow(), (u) => {
     win?.webContents.send('update:state', u);
     const key = `${u.phase}|${u.latest}|${u.phase === 'downloading' ? Math.floor((u.percent ?? 0) / 10) : ''}`;
     if (key !== lastPhase) {
@@ -308,6 +326,8 @@ function start() {
   });
   ipcMain.handle('notify:list', () => notifier?.list() ?? []);
   ipcMain.handle('notify:clear', () => notifier?.clear());
+  // Powiadomienie testowe: kliknięcie ma otworzyć okno na zakładce Dyski (sprawdza AUMID i nawigację).
+  ipcMain.handle('notify:test', () => toast({ title: 'SantanaPC: powiadomienie testowe', body: 'Kliknij, żeby otworzyć SantanaPC na zakładce z dyskami.' }, 'disks'));
   ipcMain.handle('smart:history', () => smart.list());
   ipcMain.handle('smart:ack', (_e, key: unknown) => {
     if (typeof key === 'string') smart.ack(key);
@@ -429,15 +449,7 @@ function announceIncident(summary: IncidentSummary) {
   const send = () => win?.webContents.send('incidents:new', summary);
   if (win?.webContents.isLoading()) win.webContents.once('did-finish-load', send);
   else send();
-  if (Notification.isSupported()) {
-    const n = new Notification({
-      title: 'SantanaPC: komputer uruchomił się ponownie po awarii',
-      body: 'Czarna skrzynka zapisała 2 minuty przed awarią. Kliknij, żeby zobaczyć.',
-      icon: iconPath(),
-    });
-    n.on('click', () => showWindow());
-    n.show();
-  }
+  toast({ title: 'SantanaPC: komputer uruchomił się ponownie po awarii', body: 'Czarna skrzynka zapisała 2 minuty przed awarią. Kliknij, żeby zobaczyć.' }, 'diag');
 }
 
 // Zamykanie: wentylatory do BIOS, potem grzecznie zatrzymujemy sidecar (który i tak oddaje je BIOS-owi przy wyjściu).

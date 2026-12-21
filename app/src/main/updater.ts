@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, Notification, shell } from 'electron';
+import { app, BrowserWindow, dialog, shell } from 'electron';
+import { toast } from './toast';
 import { autoUpdater, type UpdateInfo } from 'electron-updater';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,7 +33,6 @@ export class Updater {
   constructor(
     private win: () => BrowserWindow | null,
     private showWindow: () => void,
-    private iconPath: () => string,
     private onState: (s: UpdateState) => void,
   ) {
     this.logFile = path.join(app.getPath('userData'), 'updater.log');
@@ -158,14 +158,7 @@ export class Updater {
       void this.ask();
       return;
     }
-    if (!Notification.isSupported()) return;
-    const n = new Notification({
-      title: `SantanaPC ${version} jest dostępna`,
-      body: 'Kliknij, żeby zobaczyć, co nowego, i zaktualizować.',
-      icon: this.iconPath(),
-    });
-    n.on('click', () => void this.ask());
-    n.show();
+    toast({ title: `SantanaPC ${version} jest dostępna`, body: 'Kliknij, żeby zobaczyć, co nowego, i zaktualizować.' }, null, () => void this.ask());
   }
 
   private async message(message: string, detail: string) {

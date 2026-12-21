@@ -159,10 +159,10 @@ export function TimeChart({
   return (
     <div className="panel px-3 pt-2.5 pb-1">
       <div className="flex items-baseline justify-between gap-3 pb-1">
-        <span className="truncate text-[12px] text-[var(--text-2)]" title={label}>
+        <span className="truncate text-[13px] text-[var(--text-2)]" title={label}>
           {label}
         </span>
-        <span className="num flex-none text-[11px] text-[var(--text-3)]">
+        <span className="num flex-none text-[12px] text-[var(--text-3)]">
           {hover !== null && hv !== null && hv !== undefined ? (
             <>
               <span className="text-[var(--text)]">{format(hv)}</span> · {Math.round((end - t[hover]) / 1000)} s przed końcem

@@ -86,7 +86,7 @@ export function Recorder({ advanced, focusId }: { advanced: boolean; focusId: st
         {!ro && <ListItem active={selected === 'live'} onClick={() => setSelected('live')} title="Na żywo" sub="ostatnie 2 minuty, zapis trwa" dot="ok live" />}
         <div className={`label px-1 pb-1 ${ro ? '' : 'pt-3'}`}>Awarie</div>
         {list.length === 0 && (
-          <div className="px-1 text-[12px] leading-relaxed text-[var(--text-3)]">
+          <div className="px-1 text-[13px] leading-relaxed text-[var(--text-3)]">
             {ro ? 'Paczka nie zawiera zapisów Czarnej skrzynki.' : 'Brak zapisanych awarii. Po nieoczekiwanym restarcie albo BSOD pojawi się tu zapis 2 minut przed awarią.'}
           </div>
         )}
@@ -110,13 +110,13 @@ export function Recorder({ advanced, focusId }: { advanced: boolean; focusId: st
       <div className="flex min-w-0 flex-col gap-3">
         {incident && <IncidentHeader inc={incident} onDelete={ro ? null : () => remove(incident.id)} />}
         {selected === 'live' && (
-          <div className="panel px-4 py-3 text-[12px] leading-relaxed text-[var(--text-2)]">
+          <div className="panel px-4 py-3 text-[13px] leading-relaxed text-[var(--text-2)]">
             Czarna skrzynka cały czas zapisuje ostatnie 2 minuty na dysk (co sekundę). Gdy komputer zrestartuje się nagle albo pokaże niebieski ekran,
             po ponownym uruchomieniu SantanaPC pokaże, co działo się tuż przed awarią: temperatury, moc, napięcia i obciążenie.
           </div>
         )}
         {!data || !data.t.length ? (
-          <div className="panel px-5 py-6 text-[13px] text-[var(--text-2)]">Brak danych.</div>
+          <div className="panel px-5 py-6 text-[14px] text-[var(--text-2)]">Brak danych.</div>
         ) : (
           <Charts data={data} advanced={advanced} />
         )}
@@ -134,8 +134,8 @@ function ListItem({ active, onClick, title, sub, dot }: { active: boolean; onCli
     >
       <span className={`dot mt-1.5 ${dot}`} />
       <span className="min-w-0">
-        <span className="block truncate text-[12px]">{title}</span>
-        <span className="num block text-[11px] text-[var(--text-3)]">{sub}</span>
+        <span className="block truncate text-[13px]">{title}</span>
+        <span className="num block text-[12px] text-[var(--text-3)]">{sub}</span>
       </span>
     </button>
   );
@@ -147,14 +147,14 @@ function IncidentHeader({ inc, onDelete }: { inc: Incident; onDelete: (() => voi
     <section className="panel px-4 py-3" style={{ borderColor: inc.kind === 'crash' ? 'rgb(255 59 79 / 0.35)' : undefined }}>
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="text-[14px] font-medium">{inc.kind === 'test' ? 'Zapis testowy' : 'Awaria systemu'}</div>
-          <div className="num pt-0.5 text-[11px] text-[var(--text-3)]">
+          <div className="text-[15px] font-medium">{inc.kind === 'test' ? 'Zapis testowy' : 'Awaria systemu'}</div>
+          <div className="num pt-0.5 text-[12px] text-[var(--text-3)]">
             ostatnia próbka: {new Date(inc.lastSampleAt).toLocaleString('pl-PL')}
             {gap !== null && gap > 0 && ` · system wstał ${fmtGap(gap)} później`}
           </div>
         </div>
         {onDelete && (
-          <button className="btn btn-ghost h-7 text-[11px]" onClick={onDelete}>
+          <button className="btn btn-ghost h-7 text-[12px]" onClick={onDelete}>
             Usuń
           </button>
         )}
@@ -162,7 +162,7 @@ function IncidentHeader({ inc, onDelete }: { inc: Incident; onDelete: (() => voi
       {inc.events.length > 0 && (
         <div className="flex flex-col gap-1.5 pt-3">
           {inc.events.map((e, i) => (
-            <div key={i} className="flex items-baseline gap-3 text-[12px]">
+            <div key={i} className="flex items-baseline gap-3 text-[13px]">
               <span className="num w-[150px] flex-none text-[var(--text-3)]">{new Date(e.time).toLocaleString('pl-PL')}</span>
               <span className="num w-[110px] flex-none text-[var(--text-3)]">
                 {e.provider.replace('Microsoft-Windows-', '')} {e.id}
@@ -173,7 +173,7 @@ function IncidentHeader({ inc, onDelete }: { inc: Incident; onDelete: (() => voi
               </span>
             </div>
           ))}
-          <div className="pt-1 text-[11px] text-[var(--text-3)]">Analiza kodu błędu i zrzutu pamięci: zakładka Diagnostyka.</div>
+          <div className="pt-1 text-[12px] text-[var(--text-3)]">Analiza kodu błędu i zrzutu pamięci: zakładka Diagnostyka.</div>
         </div>
       )}
     </section>
@@ -210,12 +210,12 @@ function Charts({ data, advanced }: { data: RecorderData; advanced: boolean }) {
 
   return (
     <>
-      <div className="num text-[11px] text-[var(--text-3)]">
+      <div className="num text-[12px] text-[var(--text-3)]">
         {data.t.length} próbek · {new Date(data.t[0]).toLocaleTimeString('pl-PL')} – {new Date(data.t[data.t.length - 1]).toLocaleTimeString('pl-PL')} · tryb{' '}
         {data.mode === 'full' ? 'Pełny' : 'Anti-Cheat'}
       </div>
       {gpuEvents.length > 0 && (
-        <div className="panel flex items-center gap-2.5 px-4 py-2 text-[12px]" style={{ borderColor: 'rgb(245 182 74 / 0.35)' }}>
+        <div className="panel flex items-center gap-2.5 px-4 py-2 text-[13px]" style={{ borderColor: 'rgb(245 182 74 / 0.35)' }}>
           <span className="dot warn" />
           Karta graficzna zgłaszała w tym czasie: {gpuEvents.join(', ')}.
         </div>
@@ -246,7 +246,7 @@ function TopPanel({ data, index }: { data: RecorderData; index: number | null })
   const top = data.top;
   if (!top) {
     return (
-      <div className="panel px-4 py-3 text-[12px] text-[var(--text-3)]">
+      <div className="panel px-4 py-3 text-[13px] text-[var(--text-3)]">
         Ten zapis nie zawiera listy procesów (powstał w starszej wersji SantanaPC).
       </div>
     );
@@ -262,13 +262,13 @@ function TopPanel({ data, index }: { data: RecorderData; index: number | null })
     <section className="panel px-4 py-3">
       <div className="flex items-baseline justify-between gap-3 pb-2">
         <span className="label">Najbardziej obciążające procesy</span>
-        <span className="num text-[11px] text-[var(--text-3)]">
+        <span className="num text-[12px] text-[var(--text-3)]">
           {new Date(data.t[want]).toLocaleTimeString('pl-PL')} · {ago === 0 ? 'koniec zapisu' : `${ago} s przed końcem`}
           {index === null && ' · najedź na wykres, żeby wybrać chwilę'}
         </span>
       </div>
       {!p ? (
-        <div className="text-[12px] text-[var(--text-3)]">Brak danych o procesach w tej chwili.</div>
+        <div className="text-[13px] text-[var(--text-3)]">Brak danych o procesach w tej chwili.</div>
       ) : (
         <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
           <TopList title="Procesor" items={p.cpu} format={(v) => `${v.toFixed(1)}%`} />
@@ -283,14 +283,14 @@ function TopPanel({ data, index }: { data: RecorderData; index: number | null })
 function TopList({ title, items, format, empty }: { title: string; items: TopProc[] | null; format: (v: number) => string; empty?: string }) {
   return (
     <div className="min-w-0">
-      <div className="pb-1 text-[11px] text-[var(--text-3)]">{title}</div>
+      <div className="pb-1 text-[12px] text-[var(--text-3)]">{title}</div>
       {!items ? (
-        <div className="text-[12px] text-[var(--text-3)]">{empty ?? '—'}</div>
+        <div className="text-[13px] text-[var(--text-3)]">{empty ?? '—'}</div>
       ) : items.length === 0 ? (
-        <div className="text-[12px] text-[var(--text-3)]">bezczynność</div>
+        <div className="text-[13px] text-[var(--text-3)]">bezczynność</div>
       ) : (
         items.map((x) => (
-          <div key={x.name} className="flex items-baseline justify-between gap-2 text-[12px]">
+          <div key={x.name} className="flex items-baseline justify-between gap-2 text-[13px]">
             <span className="truncate text-[var(--text-2)]" title={x.name}>
               {x.name}
             </span>
@@ -316,7 +316,7 @@ function AllColumns({ data }: { data: RecorderData }) {
   return (
     <details className="panel">
       <summary className="label cursor-default px-4 py-2.5">Wszystkie zapisane kolumny ({rows.length})</summary>
-      <div className="num grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_80px_80px_80px] gap-x-3 px-4 pb-3 text-[11px]">
+      <div className="num grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_80px_80px_80px] gap-x-3 px-4 pb-3 text-[12px]">
         <span className="text-[var(--text-3)]">Urządzenie</span>
         <span className="text-[var(--text-3)]">Czujnik</span>
         <span className="text-right text-[var(--text-3)]">ostatnia</span>

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type { Disk, Mode, SnapshotMessage } from '../shared/protocol';
-import type { IncidentSummary, NotifyEntry, SantanaApi, Settings, SidecarStatus, StressState, UpdateState } from '../shared/types';
+import type { IncidentSummary, NavTarget, NotifyEntry, SantanaApi, Settings, SidecarStatus, StressState, UpdateState } from '../shared/types';
 import type { SmartDiskHistory } from '../shared/smart';
 import type { FanState } from '../shared/fans';
 import type { OpenResult } from '../shared/package';
@@ -76,8 +76,10 @@ const api: SantanaApi = {
   packageOpenPath: (p) => ipcRenderer.invoke('package:open-path', p),
   packagePending: () => ipcRenderer.invoke('package:pending'),
   onPackageOpened: (cb) => on<OpenResult>('package:opened', cb),
+  onNavigate: (cb) => on<NavTarget>('nav:go', cb),
   pathForFile: (file) => webUtils.getPathForFile(file),
   notifyClear: () => ipcRenderer.invoke('notify:clear'),
+  notifyTest: () => ipcRenderer.invoke('notify:test'),
   onNotify: (cb) => on<NotifyEntry>('notify:new', cb),
   smartHistory: () => ipcRenderer.invoke('smart:history'),
   smartAck: (key) => ipcRenderer.invoke('smart:ack', key),

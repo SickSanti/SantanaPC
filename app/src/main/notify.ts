@@ -1,11 +1,11 @@
-import { Notification } from 'electron';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { detectAlerts } from '../shared/throttle';
 import type { Metrics } from '../shared/metrics';
 import type { TopProcesses } from '../shared/protocol';
-import type { NotifyEntry, NotifyKind } from '../shared/types';
+import type { NotifyEntry, NotifyKind, NavTarget } from '../shared/types';
+import { toast } from './toast';
 import { parseEventXml } from './diagnostics';
 import { getSettings } from './settings';
 
@@ -24,6 +24,9 @@ const THROTTLE_MIN_MS = 15_000;
 const THROTTLE_GAP_MS = 3_000;
 const THROTTLE_REARM_MS = 60_000;
 const THROTTLE_IDS = new Set(['cpu-thermal', 'cpu-limit', 'cpu-underclock', 'gpu-hw-thermal', 'gpu-sw-thermal', 'gpu-power-brake', 'gpu-hw-slowdown']);
+
+/** Kliknięcie powiadomienia otwiera zakładkę, której dotyczy. */
+const DEFAULT_TARGET: Record<NotifyKind, NavTarget> = { whea: 'diag', tdr: 'diag', throttle: 'dashboard', smart: 'disks' };
 
 // ---------- aplikacja pełnoekranowa (SHQueryUserNotificationState) ----------
 
@@ -76,8 +79,6 @@ export class Notifier {
 
   constructor(
     userData: string,
-    private readonly iconPath: () => string,
-    private readonly onClick: () => void,
     private readonly push: (e: NotifyEntry) => void,
   ) {
     this.file = path.join(userData, 'notifications.json');
@@ -109,18 +110,13 @@ export class Notifier {
     this.save();
   }
 
-  post(kind: NotifyKind, title: string, body: string, culprit: string | null = null) {
+  post(kind: NotifyKind, title: string, body: string, culprit: string | null = null, target: NavTarget = DEFAULT_TARGET[kind]) {
     const s = getSettings().notify;
     let shown = false;
     let reason: NotifyEntry['reason'];
     if (!s[kind]) reason = 'off';
     else if (s.dnd && fullscreenActive()) reason = 'fullscreen';
-    else if (Notification.isSupported()) {
-      const n = new Notification({ title: `SantanaPC: ${title}`, body: culprit ? `${body}\nNajbardziej obciąża: ${culprit}.` : body, icon: this.iconPath(), silent: false });
-      n.on('click', () => this.onClick());
-      n.show();
-      shown = true;
-    }
+    else shown = toast({ title: `SantanaPC: ${title}`, body: culprit ? `${body}\nNajbardziej obciąża: ${culprit}.` : body }, target);
     const e: NotifyEntry = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, at: Date.now(), kind, title, body, shown, reason, ...(culprit ? { culprit } : {}) };
     this.log.push(e);
     if (this.log.length > MAX_LOG) this.log.splice(0, this.log.length - MAX_LOG);
@@ -187,15 +183,17 @@ export class Notifier {
         'whea',
         fatal ? 'błąd sprzętowy (WHEA)' : 'skorygowany błąd sprzętowy (WHEA)',
         `${whea.length > 1 ? `${whea.length} nowe zdarzenia. ` : ''}${
-          storage ? 'Dotyczy kontrolera dysku — sprawdź zakładkę Dyski.' : 'Procesor, pamięć albo magistrala PCIe zgłosiły błąd. Szczegóły w zakładce Diagnostyka.'
+          storage ? 'Dotyczy kontrolera dysku — kliknij, żeby zobaczyć stan dysków.' : 'Procesor, pamięć albo magistrala PCIe zgłosiły błąd. Kliknij, żeby zobaczyć szczegóły.'
         }`,
+        null,
+        storage ? 'disks' : 'diag',
       );
     }
     if (tdr.length)
       this.post(
         'tdr',
         'reset sterownika karty graficznej',
-        `${tdr.length > 1 ? `${tdr.length}× ` : ''}Sterownik GPU przestał odpowiadać i został zrestartowany (TDR). Ekran mógł na chwilę zgasnąć. Szczegóły w zakładce Diagnostyka.`,
+        `${tdr.length > 1 ? `${tdr.length}× ` : ''}Sterownik GPU przestał odpowiadać i został zrestartowany (TDR). Ekran mógł na chwilę zgasnąć. Kliknij, żeby zobaczyć szczegóły.`,
       );
   }
 

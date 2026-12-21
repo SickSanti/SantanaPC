@@ -22,7 +22,18 @@ const SEV_LABEL: Record<Sev, string> = { crit: 'krytyczne', warn: 'ostrzeżenie'
 const dotCls = (s: Sev | null) => (s === 'crit' ? 'crit' : s === 'warn' ? 'warn' : '');
 const dt = (t: number | null | undefined) => (t ? new Date(t).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
 
-export function Diagnostics({ advanced, isAdmin, onOpenIncident }: { advanced: boolean; isAdmin: boolean; onOpenIncident: (id: string) => void }) {
+export function Diagnostics({
+  advanced,
+  isAdmin,
+  onOpenIncident,
+  simple = false,
+}: {
+  advanced: boolean;
+  isAdmin: boolean;
+  onOpenIncident: (id: string) => void;
+  /** tryb zwykły („Zdrowie i problemy”): tylko wnioski i eksport raportu */
+  simple?: boolean;
+}) {
   const [report, setReport] = useState<DiagReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
@@ -74,26 +85,35 @@ export function Diagnostics({ advanced, isAdmin, onOpenIncident }: { advanced: b
             </button>
           </>
         )}
-        {report && <span className="num ml-auto text-[11px] text-[var(--text-3)]">ostatnie {report.days} dni · {dt(report.generatedAt)}</span>}
+        {report && <span className="num ml-auto text-[12px] text-[var(--text-3)]">ostatnie {report.days} dni · {dt(report.generatedAt)}</span>}
       </div>
-      {!src.readOnly && (
-        <div className="px-1 text-[11px] leading-relaxed text-[var(--text-3)]">
+      {!src.readOnly && simple && (
+        <div className="px-1 text-[13px] leading-relaxed text-[var(--text-2)]">
+          Raport i paczka .santanapc są zanonimizowane (bez nazwy komputera, użytkownika i numerów seryjnych). Wyślij je komuś, kto pomoże znaleźć przyczynę awarii.
+        </div>
+      )}
+      {!src.readOnly && !simple && (
+        <div className="px-1 text-[12px] leading-relaxed text-[var(--text-3)]">
           Paczka .santanapc to plik dla znajomego, który pomaga ci szukać przyczyny awarii: Stabilność, zrzuty pamięci, zapisy Czarnej skrzynki (z listą procesów), SMART, Konfiguracja,
           Migawki i Sterowniki. Bez nazwy komputera, użytkownika, numerów seryjnych, adresów IP i MAC. Znajomy otworzy ją w SantanaPC w trybie podglądu.
         </div>
       )}
-      {copied && <div className="panel px-4 py-2.5 text-[12px] text-[var(--text-2)]">{copied}</div>}
-      {exp.msg && <div className={`panel px-4 py-2.5 text-[12px] ${exp.ok ? 'text-[var(--text-2)]' : 'text-[var(--warn)]'}`}>{exp.msg}</div>}
+      {copied && <div className="panel px-4 py-2.5 text-[13px] text-[var(--text-2)]">{copied}</div>}
+      {exp.msg && <div className={`panel px-4 py-2.5 text-[13px] ${exp.ok ? 'text-[var(--text-2)]' : 'text-[var(--warn)]'}`}>{exp.msg}</div>}
 
       {!report ? (
-        <div className="panel px-5 py-6 text-[13px] text-[var(--text-2)]">Czytam dzienniki Windows z ostatnich 180 dni…</div>
+        <div className="panel px-5 py-6 text-[14px] text-[var(--text-2)]">Czytam dzienniki Windows z ostatnich 180 dni…</div>
       ) : (
         <>
-          <Findings findings={report.findings} />
+          <Findings findings={report.findings} simple={simple} />
+          {!simple && (
+            <>
           <Calendar cells={report.perDay} />
           <Crashes report={report} onOpenIncident={onOpenIncident} />
           <Dumps isAdmin={isAdmin || src.readOnly} advanced={advanced} report={report} onChanged={scan} />
           <Timeline items={report.timeline} />
+            </>
+          )}
         </>
       )}
     </div>
@@ -102,16 +122,16 @@ export function Diagnostics({ advanced, isAdmin, onOpenIncident }: { advanced: b
 
 // ---------- wnioski ----------
 
-function Findings({ findings }: { findings: Finding[] }) {
+function Findings({ findings, simple = false }: { findings: Finding[]; simple?: boolean }) {
   if (!findings.length)
     return (
-      <div className="panel flex items-center gap-2.5 px-4 py-3 text-[13px]">
-        <span className="dot ok" /> Nie znaleziono problemów ze stabilnością.
+      <div className={`panel flex items-center gap-3 ${simple ? 'px-5 py-4 text-[15px]' : 'px-4 py-3 text-[14px]'}`}>
+        <span className="dot ok" /> {simple ? 'W ostatnich 180 dniach nie było awarii ani błędów sprzętowych.' : 'Nie znaleziono problemów ze stabilnością.'}
       </div>
     );
   return (
     <section className="flex flex-col gap-2">
-      <div className="label">Najważniejsze wnioski</div>
+      <div className="label">{simple ? 'Awarie i błędy (ostatnie 180 dni)' : 'Najważniejsze wnioski'}</div>
       {findings.map((f, i) => (
         <motion.div
           key={f.id}
@@ -125,14 +145,14 @@ function Findings({ findings }: { findings: Finding[] }) {
             <span className={`dot mt-1.5 ${f.level === 'info' ? 'ok' : f.level}`} />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-baseline gap-x-2">
-                <span className="text-[14px] font-medium">{f.title}</span>
-                <span className="num text-[11px] text-[var(--text-3)]">{SEV_LABEL[f.level]}</span>
+                <span className="text-[15px] font-medium">{f.title}</span>
+                {!simple && <span className="num text-[12px] text-[var(--text-3)]">{SEV_LABEL[f.level]}</span>}
               </div>
-              <p className="pt-1 text-[12px] leading-relaxed text-[var(--text-2)]">{f.body}</p>
+              <p className="pt-1 text-[13px] leading-relaxed text-[var(--text-2)]">{f.body}</p>
               {f.actions.length > 0 && (
                 <ul className="mt-2 flex flex-col gap-1 border-t border-[var(--line)] pt-2">
                   {f.actions.map((a) => (
-                    <li key={a} className="flex gap-2 text-[12px] leading-relaxed text-[var(--text)]">
+                    <li key={a} className="flex gap-2 text-[13px] leading-relaxed text-[var(--text)]">
                       <span className="text-[var(--text-3)]">→</span>
                       {a}
                     </li>
@@ -172,7 +192,7 @@ function Calendar({ cells }: { cells: DayCell[] }) {
     <section className="panel px-4 py-3.5">
       <div className="flex items-baseline justify-between gap-3 pb-3">
         <span className="label">Kalendarz stabilności</span>
-        <div className="flex items-center gap-3 text-[11px] text-[var(--text-3)]">
+        <div className="flex items-center gap-3 text-[12px] text-[var(--text-3)]">
           {[
             ['rgb(255 255 255 / 0.06)', 'spokojnie'],
             ['rgb(140 200 242 / 0.35)', 'informacje'],
@@ -201,7 +221,7 @@ function Calendar({ cells }: { cells: DayCell[] }) {
           </div>
         ))}
       </div>
-      <div className="num h-5 pt-2 text-[11px] text-[var(--text-2)]">{hover ? desc(hover) : 'Najedź na dzień, żeby zobaczyć szczegóły.'}</div>
+      <div className="num h-5 pt-2 text-[12px] text-[var(--text-2)]">{hover ? desc(hover) : 'Najedź na dzień, żeby zobaczyć szczegóły.'}</div>
     </section>
   );
 }
@@ -227,16 +247,16 @@ function Crashes({ report, onOpenIncident }: { report: DiagReport; onOpenInciden
             <span className="dot crit mt-1.5" />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-baseline gap-x-3">
-                <span className="text-[13px] font-medium">{c.title}</span>
-                <span className="num text-[11px] text-[var(--text-3)]">{dt(t)}</span>
-                {c.bugcheck && <span className="num text-[11px] text-[var(--crit)]">{c.bugcheck}</span>}
+                <span className="text-[14px] font-medium">{c.title}</span>
+                <span className="num text-[12px] text-[var(--text-3)]">{dt(t)}</span>
+                {c.bugcheck && <span className="num text-[12px] text-[var(--crit)]">{c.bugcheck}</span>}
               </div>
-              <p className="pt-1 text-[12px] leading-relaxed text-[var(--text-2)]">{c.explanation}</p>
+              <p className="pt-1 text-[13px] leading-relaxed text-[var(--text-2)]">{c.explanation}</p>
               <div className="flex flex-wrap items-center gap-1.5 pt-2">
-                <span className="text-[11px] text-[var(--text-3)]">30 min wcześniej:</span>
-                {chips.length ? chips.map((x) => <span key={x} className="pill h-5 px-2 text-[10px]">{x}</span>) : <span className="text-[11px] text-[var(--text-3)]">brak błędów w dziennikach</span>}
+                <span className="text-[12px] text-[var(--text-3)]">30 min wcześniej:</span>
+                {chips.length ? chips.map((x) => <span key={x} className="pill h-5 px-2 text-[12px]">{x}</span>) : <span className="text-[12px] text-[var(--text-3)]">brak błędów w dziennikach</span>}
                 {c.recorderIncidentId && (
-                  <button className="btn h-6 px-2 text-[11px]" onClick={() => onOpenIncident(c.recorderIncidentId!)}>
+                  <button className="btn h-6 px-2 text-[12px]" onClick={() => onOpenIncident(c.recorderIncidentId!)}>
                     Czarna skrzynka →
                   </button>
                 )}
@@ -264,11 +284,11 @@ function InstallWinDbg({ onDone }: { onDone: (c: CdbInfo) => void }) {
     if (r.cdb.path) onDone(r.cdb);
   };
   return (
-    <div className="flex flex-wrap items-center gap-3 border-t border-[var(--line)] px-4 py-3 text-[12px] leading-relaxed text-[var(--text-2)]">
+    <div className="flex flex-wrap items-center gap-3 border-t border-[var(--line)] px-4 py-3 text-[13px] leading-relaxed text-[var(--text-2)]">
       <span className="min-w-[240px] flex-1">
         Do analizy poziomu 2 potrzebny jest darmowy debugger WinDbg od Microsoftu (ok. 100 MB, ze Sklepu Microsoft).
-        {busy && <span className="block text-[11px] text-[var(--text-3)]">Pobieram i instaluję… zwykle 1–3 minuty.</span>}
-        {msg && <span className={`block text-[11px] ${msg.ok ? 'text-[var(--ok)]' : 'text-[var(--warn)]'}`}>{msg.text}</span>}
+        {busy && <span className="block text-[12px] text-[var(--text-3)]">Pobieram i instaluję… zwykle 1–3 minuty.</span>}
+        {msg && <span className={`block text-[12px] ${msg.ok ? 'text-[var(--ok)]' : 'text-[var(--warn)]'}`}>{msg.text}</span>}
       </span>
       <button className="btn" disabled={busy} onClick={run}>
         {busy ? 'Instaluję…' : 'Zainstaluj WinDbg'}
@@ -311,31 +331,31 @@ function Dumps({ isAdmin, advanced, report, onChanged }: { isAdmin: boolean; adv
     <section className="panel">
       <div className="flex items-baseline justify-between gap-3 px-4 pt-3.5 pb-2">
         <span className="label">Zrzuty pamięci</span>
-        <span className="flex items-center gap-2 text-[11px] text-[var(--text-2)]">
+        <span className="flex items-center gap-2 text-[12px] text-[var(--text-2)]">
           <span className={`dot ${cfg.ok ? 'ok' : 'warn'}`} />
           Zapisywanie: {cfg.label}
           {!cfg.ok && isAdmin && !src.readOnly && (
-            <button className="btn h-6 px-2 text-[11px]" onClick={enable}>
+            <button className="btn h-6 px-2 text-[12px]" onClick={enable}>
               Włącz małe zrzuty pamięci
             </button>
           )}
         </span>
       </div>
-      {msg && <div className="px-4 pb-2 text-[12px] text-[var(--text-2)]">{msg}</div>}
+      {msg && <div className="px-4 pb-2 text-[13px] text-[var(--text-2)]">{msg}</div>}
       {cfg.problems.map((p) => (
-        <div key={p} className="px-4 pb-2 text-[12px] text-[var(--warn)]">
+        <div key={p} className="px-4 pb-2 text-[13px] text-[var(--warn)]">
           {p}
         </div>
       ))}
 
       {!isAdmin ? (
-        <div className="border-t border-[var(--line)] px-4 py-3 text-[12px] text-[var(--text-3)]">Pliki zrzutów są chronione przez Windows — potrzebne uprawnienia administratora.</div>
+        <div className="border-t border-[var(--line)] px-4 py-3 text-[13px] text-[var(--text-3)]">Pliki zrzutów są chronione przez Windows — potrzebne uprawnienia administratora.</div>
       ) : !res ? (
-        <div className="border-t border-[var(--line)] px-4 py-3 text-[12px] text-[var(--text-3)]">Szukam zrzutów…</div>
+        <div className="border-t border-[var(--line)] px-4 py-3 text-[13px] text-[var(--text-3)]">Szukam zrzutów…</div>
       ) : res.error ? (
-        <div className="border-t border-[var(--line)] px-4 py-3 text-[12px] text-[var(--warn)]">{res.error}</div>
+        <div className="border-t border-[var(--line)] px-4 py-3 text-[13px] text-[var(--warn)]">{res.error}</div>
       ) : res.dumps.length === 0 ? (
-        <div className="border-t border-[var(--line)] px-4 py-3 text-[12px] text-[var(--text-3)]">
+        <div className="border-t border-[var(--line)] px-4 py-3 text-[13px] text-[var(--text-3)]">
           Brak zrzutów pamięci. To dobra wiadomość — nie było niebieskich ekranów. Zawieszenia i nagłe wyłączenia nie zostawiają zrzutów.
         </div>
       ) : (
@@ -347,36 +367,36 @@ function Dumps({ isAdmin, advanced, report, onChanged }: { isAdmin: boolean; adv
               <div className="flex items-center gap-3">
                 <span className={`dot ${d.kind === 'livekernel' ? (info?.code === '0x00000193' ? '' : 'warn') : 'crit'}`} />
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-baseline gap-x-2 text-[12px]">
+                  <div className="flex flex-wrap items-baseline gap-x-2 text-[13px]">
                     <span className="font-medium">{info?.name ?? d.code ?? 'nieznany kod'}</span>
                     <span className="num text-[var(--text-3)]">{d.code}</span>
                     <span className="text-[var(--text-3)]">· {d.kind === 'livekernel' ? 'zrzut diagnostyczny (bez awarii)' : d.kind === 'memory' ? 'pełny zrzut' : 'niebieski ekran'}</span>
                   </div>
-                  <div className="num text-[11px] text-[var(--text-3)]">
+                  <div className="num text-[12px] text-[var(--text-3)]">
                     {dt(d.time ?? d.modified)} · {(d.size / 1024).toFixed(0)} KB{advanced ? ` · ${d.folder}\\${d.name}` : ''}
                   </div>
                 </div>
                 {a?.ok ? (
-                  <button className="btn btn-ghost h-7 text-[11px]" onClick={() => setOpen(open === d.path ? null : d.path)}>
+                  <button className="btn btn-ghost h-7 text-[12px]" onClick={() => setOpen(open === d.path ? null : d.path)}>
                     {open === d.path ? 'Zwiń' : 'Wynik analizy'}
                   </button>
                 ) : src.readOnly ? (
-                  <span className="text-[11px] text-[var(--text-3)]">bez analizy poziomu 2</span>
+                  <span className="text-[12px] text-[var(--text-3)]">bez analizy poziomu 2</span>
                 ) : (
-                  <button className="btn h-7 text-[11px]" disabled={!!busy || !cdb?.path} onClick={() => analyze(d)} title={cdb?.path ? 'Analiza debuggerem Microsoft (cdb !analyze -v)' : 'Brak WinDbg'}>
+                  <button className="btn h-7 text-[12px]" disabled={!!busy || !cdb?.path} onClick={() => analyze(d)} title={cdb?.path ? 'Analiza debuggerem Microsoft (cdb !analyze -v)' : 'Brak WinDbg'}>
                     {busy === d.path ? 'Analizuję… (do 1 min)' : 'Analizuj (poziom 2)'}
                   </button>
                 )}
               </div>
-              {info && <div className="pt-1 pl-[18px] text-[12px] leading-relaxed text-[var(--text-2)]">{info.plain}</div>}
-              {a && !a.ok && <div className="pt-1 pl-[18px] text-[12px] text-[var(--warn)]">{a.error}</div>}
+              {info && <div className="pt-1 pl-[18px] text-[13px] leading-relaxed text-[var(--text-2)]">{info.plain}</div>}
+              {a && !a.ok && <div className="pt-1 pl-[18px] text-[13px] text-[var(--warn)]">{a.error}</div>}
               {a?.ok && open === d.path && <AnalysisView a={a} advanced={advanced} />}
             </div>
           );
         })
       )}
       {isAdmin && !src.readOnly && !cdb?.path && cdb && <InstallWinDbg onDone={setCdb} />}
-      {cdb?.path && advanced && <div className="num border-t border-[var(--line)] px-4 py-2 text-[10px] text-[var(--text-3)]">symbole: {cdb.symbolCache}</div>}
+      {cdb?.path && advanced && <div className="num border-t border-[var(--line)] px-4 py-2 text-[12px] text-[var(--text-3)]">symbole: {cdb.symbolCache}</div>}
     </section>
   );
 }
@@ -390,7 +410,7 @@ function AnalysisView({ a, advanced }: { a: DumpAnalysis; advanced: boolean }) {
   ];
   return (
     <div className="mt-2 ml-[18px] rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-2.5">
-      <div className="grid grid-cols-[140px_1fr] gap-x-3 gap-y-1 text-[12px]">
+      <div className="grid grid-cols-[140px_1fr] gap-x-3 gap-y-1 text-[13px]">
         {rows
           .filter(([, v]) => v)
           .map(([k, v]) => (
@@ -400,13 +420,13 @@ function AnalysisView({ a, advanced }: { a: DumpAnalysis; advanced: boolean }) {
             </div>
           ))}
       </div>
-      <p className="pt-2 text-[11px] leading-relaxed text-[var(--text-3)]">
+      <p className="pt-2 text-[12px] leading-relaxed text-[var(--text-3)]">
         Moduł to plik, w którym zatrzymał się procesor w chwili błędu. Pliki Windows (ntoskrnl, dxgkrnl) zwykle są „ofiarą”, a winowajcą jest sterownik lub sprzęt.
       </p>
       {advanced && a.text && (
         <details className="pt-1">
           <summary className="label cursor-default py-1">Pełny wynik !analyze -v</summary>
-          <pre className="num scroll mt-1 max-h-[360px] overflow-auto text-[10.5px] leading-snug whitespace-pre-wrap text-[var(--text-2)] select-text">{a.text}</pre>
+          <pre className="num scroll mt-1 max-h-[360px] overflow-auto text-[12px] leading-snug whitespace-pre-wrap text-[var(--text-2)] select-text">{a.text}</pre>
         </details>
       )}
     </div>
@@ -438,7 +458,7 @@ function Timeline({ items }: { items: TimelineItem[] }) {
           return (
             <button
               key={c}
-              className="pill h-6 px-2.5 text-[11px]"
+              className="pill h-6 px-2.5 text-[12px]"
               style={{ borderColor: on ? 'var(--line-2)' : 'var(--line)', color: on ? 'var(--text)' : 'var(--text-3)', background: on ? 'var(--panel-2)' : 'transparent' }}
               onClick={() =>
                 setOff((s) => {
@@ -456,12 +476,12 @@ function Timeline({ items }: { items: TimelineItem[] }) {
       </div>
       {groups.map(([day, list]) => (
         <div key={day} className="border-t border-[var(--line)] px-4 py-2">
-          <div className="pb-1 text-[11px] text-[var(--text-3)] first-letter:uppercase">{day}</div>
+          <div className="pb-1 text-[12px] text-[var(--text-3)] first-letter:uppercase">{day}</div>
           {list.map((i) => (
             <div key={i.id} className="row flex items-start gap-3 rounded px-1 py-1">
-              <span className="num w-11 flex-none pt-px text-[11px] text-[var(--text-3)]">{new Date(i.time).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</span>
+              <span className="num w-11 flex-none pt-px text-[12px] text-[var(--text-3)]">{new Date(i.time).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</span>
               <span className={`dot mt-[6px] ${dotCls(i.severity)}`} style={i.severity === 'info' ? { background: 'var(--series)', opacity: 0.6 } : undefined} />
-              <div className="min-w-0 flex-1 text-[12px]">
+              <div className="min-w-0 flex-1 text-[13px]">
                 <span className="text-[var(--text)]">{i.title}</span>
                 {i.count > 1 && <span className="num text-[var(--text-3)]"> · {i.count.toLocaleString('pl-PL')}× tego dnia</span>}
                 {i.code && <span className="num text-[var(--text-3)]"> · {i.code}</span>}
@@ -472,7 +492,7 @@ function Timeline({ items }: { items: TimelineItem[] }) {
       ))}
       {shown.length > limit && (
         <div className="border-t border-[var(--line)] px-4 py-2">
-          <button className="btn btn-ghost h-7 text-[11px]" onClick={() => setLimit((l) => l + 100)}>
+          <button className="btn btn-ghost h-7 text-[12px]" onClick={() => setLimit((l) => l + 100)}>
             Pokaż starsze ({shown.length - limit})
           </button>
         </div>

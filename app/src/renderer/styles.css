@@ -11,11 +11,11 @@
   --bg: #08090b;
   --panel: #0d0f12;
   --panel-2: #12151a;
-  --line: rgb(255 255 255 / 0.07);
+  --line: rgb(255 255 255 / 0.09);
   --line-2: rgb(255 255 255 / 0.12);
   --text: #e8eaed;
-  --text-2: #9aa0a8;
-  --text-3: #5d636c;
+  --text-2: #bcc2ca;
+  --text-3: #8a919b;
   --ok: #4ade9b;
   --cool: #cfe8ff;
   --warn: #f5b64a;
@@ -52,8 +52,8 @@ button {
 
 .label {
   font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.16em;
+  font-size: 11.5px;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--text-3);
 }
@@ -68,7 +68,7 @@ button {
 .panel {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 14px;
 }
 
 /* Delikatna siatka w tle — techniczny charakter bez szumu */
@@ -92,7 +92,7 @@ button {
 .seg-item {
   position: relative;
   padding: 5px 14px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-2);
   border-radius: 7px;
   transition: color 0.15s ease;
@@ -114,11 +114,11 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
+  height: 26px;
   padding: 0 10px;
   border-radius: 999px;
   border: 1px solid var(--line);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-2);
   white-space: nowrap;
 }
@@ -161,11 +161,11 @@ button {
 }
 
 .btn {
-  height: 30px;
-  padding: 0 12px;
+  height: 32px;
+  padding: 0 14px;
   border-radius: 8px;
   border: 1px solid var(--line-2);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text);
   background: var(--panel-2);
   transition:
@@ -179,13 +179,13 @@ button {
   opacity: 0.45;
 }
 .sel {
-  height: 28px;
+  height: 30px;
   padding: 0 8px;
   border-radius: 7px;
   border: 1px solid var(--line-2);
   background: var(--panel-2);
   color: var(--text);
-  font-size: 12px;
+  font-size: 13px;
 }
 .sel option {
   background: var(--panel-2);
@@ -215,10 +215,10 @@ button {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 34px;
+  height: 40px;
   padding: 0 12px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-2);
   transition: color 0.15s ease;
 }
@@ -284,4 +284,10 @@ details[open] > summary::before {
   .dot.live {
     animation: none;
   }
+}
+
+/* Treść: większa bazowa czcionka i luźniejsze wiersze dla czytelności */
+body {
+  font-size: 14px;
+  line-height: 1.45;
 }

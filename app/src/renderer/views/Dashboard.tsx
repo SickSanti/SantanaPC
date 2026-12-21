@@ -65,7 +65,7 @@ export function Dashboard({
     <div className="flex flex-col gap-3">
       <Alerts alerts={alerts} />
 
-      <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
+      <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))' }}>
         <Tile
           label="Procesor"
           name={cpu.name}
@@ -140,14 +140,14 @@ export function Dashboard({
 function TopNow({ top, onHistory }: { top: TopProcesses | null; onHistory: () => void }) {
   const col = (title: string, items: TopProc[] | null | undefined, f: (v: number) => string, empty: string) => (
     <div className="min-w-0">
-      <div className="pb-1 text-[11px] text-[var(--text-3)]">{title}</div>
+      <div className="pb-1 text-[12px] text-[var(--text-3)]">{title}</div>
       {!items ? (
-        <div className="text-[12px] text-[var(--text-3)]">{empty}</div>
+        <div className="text-[13px] text-[var(--text-3)]">{empty}</div>
       ) : items.length === 0 ? (
-        <div className="text-[12px] text-[var(--text-3)]">bezczynność</div>
+        <div className="text-[13px] text-[var(--text-3)]">bezczynność</div>
       ) : (
         items.map((x) => (
-          <div key={x.name} className="flex items-baseline justify-between gap-2 text-[12px]">
+          <div key={x.name} className="flex items-baseline justify-between gap-2 text-[13px]">
             <span className="truncate text-[var(--text-2)]" title={x.name}>
               {x.name}
             </span>
@@ -161,12 +161,12 @@ function TopNow({ top, onHistory }: { top: TopProcesses | null; onHistory: () =>
     <section className="panel px-4 py-3">
       <div className="flex items-baseline justify-between gap-3 pb-2">
         <span className="label">Najbardziej obciążające procesy · teraz</span>
-        <button className="btn btn-ghost h-6 px-2 text-[11px]" onClick={onHistory}>
+        <button className="btn btn-ghost h-6 px-2 text-[12px]" onClick={onHistory}>
           Historia (czarna skrzynka)
         </button>
       </div>
       {!top ? (
-        <div className="text-[12px] text-[var(--text-3)]">Zbieram dane (lista odświeża się co kilka sekund)…</div>
+        <div className="text-[13px] text-[var(--text-3)]">Zbieram dane (lista odświeża się co kilka sekund)…</div>
       ) : (
         <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
           {col('Procesor', top.cpu, (v) => `${v.toFixed(1)}%`, '—')}
@@ -189,7 +189,7 @@ function Alerts({ alerts }: { alerts: ActiveAlert[] }) {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="panel flex items-center gap-2.5 px-4 py-2.5 text-[12px] text-[var(--text-2)]"
+          className="panel flex items-center gap-2.5 px-4 py-2.5 text-[13px] text-[var(--text-2)]"
         >
           <span className="dot ok" />
           Bez dławienia i przegrzewania. Wszystkie podzespoły pracują normalnie.
@@ -208,12 +208,12 @@ function Alerts({ alerts }: { alerts: ActiveAlert[] }) {
             <span className={`dot mt-1.5 ${a.level === 'info' ? '' : a.level} ${a.active ? 'live' : ''}`} />
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline gap-2">
-                <span className="text-[13px] font-medium">{a.title}</span>
-                <span className="num text-[11px] text-[var(--text-3)]">
+                <span className="text-[14px] font-medium">{a.title}</span>
+                <span className="num text-[12px] text-[var(--text-3)]">
                   {a.level === 'crit' ? 'krytyczne' : 'ostrzeżenie'} · {a.active ? `od ${ago(a.since)}` : `ustąpiło ${ago(a.lastSeen)} temu`}
                 </span>
               </div>
-              <div className="pt-0.5 text-[12px] leading-relaxed text-[var(--text-2)]">{a.detail}</div>
+              <div className="pt-0.5 text-[13px] leading-relaxed text-[var(--text-2)]">{a.detail}</div>
             </div>
           </motion.div>
         ))
@@ -253,11 +253,11 @@ function Tile({
     <section className="panel flex flex-col overflow-hidden">
       <div className="flex items-baseline justify-between gap-3 px-4 pt-3.5">
         <span className="label">{label}</span>
-        {name && <span className="truncate text-[11px] text-[var(--text-3)]" title={name}>{name}</span>}
+        {name && <span className="truncate text-[12px] text-[var(--text-3)]" title={name}>{name}</span>}
       </div>
       <div className="flex items-end gap-2 px-4 pt-1">
         <span className={`num text-[38px] leading-none font-medium tracking-tight v-${tone === 'neutral' ? 'ok' : tone}`}>{big}</span>
-        <span className="pb-1 text-[11px] text-[var(--text-3)]">
+        <span className="pb-1 text-[12px] text-[var(--text-3)]">
           {bigHint}
           {tone !== 'neutral' && <span className={`v-${tone}`}> · {tone === 'crit' ? 'krytycznie' : 'wysoko'}</span>}
         </span>
@@ -265,13 +265,13 @@ function Tile({
       <div className="px-0 pt-2">{spark}</div>
       <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-[var(--line)] px-4 py-2.5">
         {list.map(([k, v]) => (
-          <div key={k} className="flex items-baseline justify-between gap-2 text-[12px]">
+          <div key={k} className="flex items-baseline justify-between gap-2 text-[13px]">
             <span className="truncate text-[var(--text-3)]">{k}</span>
             <span className="num text-[var(--text)]">{v}</span>
           </div>
         ))}
       </div>
-      {note && <div className="border-t border-[var(--line)] px-4 py-1.5 text-[11px] text-[var(--text-3)]">{note}</div>}
+      {note && <div className="border-t border-[var(--line)] px-4 py-1.5 text-[12px] text-[var(--text-3)]">{note}</div>}
     </section>
   );
 }
@@ -285,19 +285,19 @@ function DisksTile({ metrics, disks, onOpen }: { metrics: Metrics; disks: Disk[]
     <section className="panel flex flex-col">
       <div className="flex items-baseline justify-between px-4 pt-3.5 pb-2">
         <span className="label">Dyski</span>
-        <button className="btn btn-ghost h-6 px-2 text-[11px]" onClick={onOpen}>
+        <button className="btn btn-ghost h-6 px-2 text-[12px]" onClick={onOpen}>
           Szczegóły zdrowia →
         </button>
       </div>
       {rows.length === 0 ? (
-        <div className="px-4 pb-4 text-[12px] text-[var(--text-3)]">Dyski są widoczne tylko z uprawnieniami administratora.</div>
+        <div className="px-4 pb-4 text-[13px] text-[var(--text-3)]">Dyski są widoczne tylko z uprawnieniami administratora.</div>
       ) : (
         rows.map((d) => (
           <div key={d.id} className="row flex items-center gap-3 border-t border-[var(--line)] px-4 py-2">
             <HealthBadge health={d.verdict?.health ?? 'unknown'} />
-            <span className="min-w-0 flex-1 truncate text-[12px]">{d.name}</span>
-            {d.life !== null && <span className="num text-[11px] text-[var(--text-3)]">życie {d.life.toFixed(0)}%</span>}
-            <span className={`num w-12 text-right text-[13px] v-${d.temp !== null && d.warn !== null && d.temp >= d.warn ? 'warn' : 'ok'}`}>{fmt.temp(d.temp)}</span>
+            <span className="min-w-0 flex-1 truncate text-[13px]">{d.name}</span>
+            {d.life !== null && <span className="num text-[12px] text-[var(--text-3)]">życie {d.life.toFixed(0)}%</span>}
+            <span className={`num w-12 text-right text-[14px] v-${d.temp !== null && d.warn !== null && d.temp >= d.warn ? 'warn' : 'ok'}`}>{fmt.temp(d.temp)}</span>
           </div>
         ))
       )}
@@ -308,7 +308,7 @@ function DisksTile({ metrics, disks, onOpen }: { metrics: Metrics; disks: Disk[]
 export function HealthBadge({ health }: { health: 'good' | 'caution' | 'bad' | 'unknown' }) {
   const cls = health === 'good' ? 'ok' : health === 'caution' ? 'warn' : health === 'bad' ? 'crit' : '';
   return (
-    <span className="pill h-5 w-[78px] flex-none justify-center px-2 text-[10px]">
+    <span className="pill h-5 w-[78px] flex-none justify-center px-2 text-[12px]">
       <span className={`dot ${cls}`} />
       {HEALTH_LABEL[health]}
     </span>
@@ -322,21 +322,21 @@ function FansTile({ metrics, mode }: { metrics: Metrics; mode: 'safe' | 'full' }
     <section className="panel flex flex-col">
       <div className="flex items-baseline justify-between px-4 pt-3.5 pb-2">
         <span className="label">Wentylatory</span>
-        <span className="text-[11px] text-[var(--text-3)]">sterowanie w etapie 4</span>
+        <span className="text-[12px] text-[var(--text-3)]">sterowanie w etapie 4</span>
       </div>
       {fans.length === 0 ? (
-        <div className="px-4 pb-4 text-[12px] text-[var(--text-3)]">
+        <div className="px-4 pb-4 text-[13px] text-[var(--text-3)]">
           {mode === 'safe' ? 'Wentylatory płyty głównej są widoczne w trybie Pełnym.' : 'Brak odczytów wentylatorów z płyty głównej.'}
         </div>
       ) : (
         fans.map((f) => (
           <div key={f.name} className="row flex items-center gap-3 border-t border-[var(--line)] px-4 py-1.5">
-            <span className="w-16 flex-none truncate text-[12px] text-[var(--text-2)]">{f.name.replace('Fan ', 'Went. ')}</span>
+            <span className="w-16 flex-none truncate text-[13px] text-[var(--text-2)]">{f.name.replace('Fan ', 'Went. ')}</span>
             <div className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--line)]">
               <div className="h-full rounded-full bg-[var(--series)] transition-[width] duration-700" style={{ width: `${(f.rpm / max) * 100}%` }} />
             </div>
-            <span className="num w-20 text-right text-[12px]">{f.rpm.toFixed(0)} RPM</span>
-            {f.control !== null && <span className="num w-10 text-right text-[11px] text-[var(--text-3)]">{f.control.toFixed(0)}%</span>}
+            <span className="num w-20 text-right text-[13px]">{f.rpm.toFixed(0)} RPM</span>
+            {f.control !== null && <span className="num w-10 text-right text-[12px] text-[var(--text-3)]">{f.control.toFixed(0)}%</span>}
           </div>
         ))
       )}
