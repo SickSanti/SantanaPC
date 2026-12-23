@@ -1,13 +1,13 @@
 import { execFile } from 'node:child_process';
-import { clipboard, ipcMain } from 'electron';
+import { clipboard, ipcMain, screen } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { DiagReport, DumpsResult, InstallWinDbgResult } from '../shared/diag';
+import type { DiagReport, DumpsResult, InstallWinDbgResult, ScreenInfo } from '../shared/diag';
 import { buildReport, crashCandidates } from '../shared/diagnose';
 import type { Disk, DumpAnalysis, DumpFile } from '../shared/protocol';
 import { buildAiDumpReport, buildTextReport } from '../shared/report';
 import { runCdbAsUser } from './cdb-user';
-import { cdbInfo, collectEvents, dumpConfig, lastEventBefore, systemInfo } from './diagnostics';
+import { cdbInfo, collectEvents, dumpConfig, eventsNear, lastEventBefore, systemInfo } from './diagnostics';
 import type { IncidentStore } from './incidents';
 import type { SidecarManager } from './sidecar';
 import { localSanitizer } from './local-identity';
@@ -20,6 +20,25 @@ import { userSid } from './user-sid';
 
 /** Starsze wersje zapisywały jako udane także puste wyniki — takie pomijamy, żeby dało się ponowić analizę. */
 const usable = (a: DumpAnalysis) => a.ok && !!(a.bugcheckCode || a.failureBucket || a.symbolName);
+
+/** Monitory w pikselach fizycznych (d.size jest po przeskalowaniu). */
+function screens(): ScreenInfo[] {
+  try {
+    const primary = screen.getPrimaryDisplay().id;
+    // Rozmiar logiczny jest zaokrąglony (2560 przy 150% → 1707 → 2561), a prawdziwe rozdzielczości są parzyste.
+    const px = (v: number, scale: number) => (scale === 1 ? v : Math.round((v * scale) / 2) * 2);
+    return screen.getAllDisplays().map((d) => ({
+      width: px(d.size.width, d.scaleFactor),
+      height: px(d.size.height, d.scaleFactor),
+      hz: Math.round(d.displayFrequency || 0),
+      scale: d.scaleFactor,
+      primary: d.id === primary,
+      label: d.label ?? '',
+    }));
+  } catch {
+    return [];
+  }
+}
 
 export function registerDiagnostics(opts: { userData: string; sidecar: SidecarManager; incidents: () => IncidentStore | null; disks: () => Disk[] | null }) {
   const { userData, sidecar } = opts;
@@ -154,7 +173,9 @@ export function registerDiagnostics(opts: { userData: string; sidecar: SidecarMa
     const dump = lastDumps.find((d) => d.path === dumpPath);
     const a = dump && analyses[dump.path];
     if (!dump || !a || a.modified !== dump.modified || !usable(a)) return false;
-    clipboard.writeText(buildAiDumpReport(await systemInfo(), dump, a, lastDumps, localSanitizer((opts.disks() ?? []).map((d) => d.key ?? ''))));
+    const all = lastDumps;
+    const [sys, events] = await Promise.all([systemInfo(), eventsNear(dump.time ?? dump.modified)]);
+    clipboard.writeText(buildAiDumpReport(sys, dump, a, all, { events, screens: screens() }, localSanitizer((opts.disks() ?? []).map((d) => d.key ?? ''))));
     return true;
   });
 

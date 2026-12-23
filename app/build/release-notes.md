@@ -1,6 +1,2 @@
-- Analiza zrzutów pamięci (poziom 2) uruchamia teraz WinDbg w sposób obsługiwany przez Windows, co usuwa błąd „Odmowa dostępu”. Nieudana analiza pokazuje przyczynę i można ją ponowić.
-- Wynik analizy pokazuje więcej: parametr błędu, proces, moduł z wersją, sygnaturę i czas pracy systemu.
-- Nowy przycisk „Kopiuj raport dla AI”: zwięzły, zanonimizowany opis jednego zrzutu, gotowy do wklejenia w dowolnym czacie AI.
-- Nie masz WinDbg? Przycisk „Zainstaluj silnik analizy (WinDbg)” pobierze go od Microsoftu. Gdy to się nie uda, SantanaPC pomoże zainstalować go z Microsoft Store.
-- Raporty pokazują wersję sterownika NVIDIA w znanym zapisie, np. 621.47.
-- Gdzie to jest: włącz „Tryb zaawansowany”, potem Diagnostyka → Stabilność → Zrzuty pamięci. Potrzebne są uprawnienia administratora.
+- „Kopiuj raport dla AI” zawiera więcej wskazówek: błędy i ostrzeżenia Windows z okolic zrzutu (±5 minut), inne kody błędów z ostatnich 7 dni, dokładny kod wyjątku (gdy jest) oraz monitory z rozdzielczością i odświeżaniem. Raport nadal jest zanonimizowany.
+- Naprawione: na nowszych kompilacjach Windows SantanaPC nie odczytywała wersji mikrokodu procesora, więc nie sprawdzała też znanej wady procesorów Intel 13. i 14. generacji. Teraz znów ostrzega przed starym mikrokodem.

@@ -118,7 +118,7 @@ ReBAR: NVML `nvmlDeviceGetBAR1MemoryInfo` (256 MB = wyłączony). Bez administra
 - **4** (etap 4): wentylatory: `fans`, `calibration`, `fanEvent`, komendy `fan*`.
 - **5** (etap 6): `snapshot.top`, `Disk.key`, komenda `auditProbe` → `auditInfo`.
 - **6** (etap 7): `snapshot.running`, komendy `watch` i `listProcesses` → `processes`.
-- **7** (1.2.2): `parseDump`, `analyzeDump.sid`; w analizie `systemUptime`, `bugcheckP1–P4`, `imageVersion`, `stackText`, `dumpCopy`.
+- **7** (1.2.2): `parseDump`, `analyzeDump.sid`; w analizie `systemUptime`, `bugcheckP1–P4`, `imageVersion`, `stackText`, `dumpCopy`. Od 1.2.3 także opcjonalne `errorCode` i `exceptionCode` (jedna linia, najwyżej 140 znaków); numer protokołu bez zmian, bo to tylko dodatkowe pola.
 
 ## Format `.santanapc` (od aplikacji 1.1.0, nie zmienia protokołu sidecara — dalej v6)
 Plik dla znajomego, który pomaga szukać przyczyny awarii. Gzip (poziom 9) z JSON-em w UTF-8, nazwa `santana-RRRR-MM-DD-GGmm.santanapc`.

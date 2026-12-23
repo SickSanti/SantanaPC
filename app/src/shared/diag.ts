@@ -13,6 +13,26 @@ export interface RawEvent {
   unnamed: string[];
 }
 
+/** Zdarzenie z dziennika Windows blisko zrzutu (raport dla AI). */
+export interface NearEvent {
+  time: number;
+  level: number;
+  provider: string;
+  id: number;
+  message: string;
+  /** ile takich samych zdarzeń było w oknie */
+  count: number;
+}
+
+export interface ScreenInfo {
+  width: number;
+  height: number;
+  hz: number;
+  scale: number;
+  primary: boolean;
+  label: string;
+}
+
 export type DiagCategory = 'crash' | 'bsod' | 'gpu' | 'disk' | 'whea' | 'livedump';
 export type Sev = 'info' | 'warn' | 'crit';
 

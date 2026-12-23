@@ -138,7 +138,10 @@ public sealed record DumpAnalysisDto(
     string? ImageVersion = null,
     string? StackText = null,
     /// <summary>Tymczasowa kopia zrzutu: sidecar nie mógł uruchomić WinDbg, ma to zrobić Electron i odesłać „parseDump”.</summary>
-    string? DumpCopy = null);
+    string? DumpCopy = null,
+    // od aplikacji 1.2.3 (pola opcjonalne, protokół dalej v7)
+    string? ErrorCode = null,
+    string? ExceptionCode = null);
 
 public sealed record DumpAnalysisMessage(DumpAnalysisDto Analysis)
 {

@@ -45,7 +45,9 @@ public static class CdbOutput
             F("System Uptime"),
             P(1), P(2), P(3), P(4),
             F("IMAGE_VERSION"),
-            Stack(text));
+            Stack(text),
+            ErrorCode: Short(F("ERROR_CODE")),
+            ExceptionCode: Short(F("EXCEPTION_CODE") ?? F("EXCEPTION_CODE_STR")));
     }
 
     /// <summary>„000000000000080e, Reason Code.” → „0x80E”.</summary>
@@ -56,6 +58,17 @@ public static class CdbOutput
         if (!m.Success) return null;
         var digits = m.Groups[1].Value.Replace("`", "").TrimStart('0').ToUpperInvariant();
         return "0x" + (digits.Length == 0 ? "0" : digits);
+    }
+
+    /// <summary>Opis NTSTATUS bywa bardzo długi: jedna linia, najwyżej 140 znaków, cięcie na granicy słowa.</summary>
+    private static string? Short(string? v)
+    {
+        const int max = 140;
+        if (v == null) return null;
+        v = Regex.Replace(v, @"\s+", " ").Trim();
+        if (v.Length <= max) return v;
+        var cut = v.LastIndexOf(' ', max - 1);
+        return v[..(cut > max / 2 ? cut : max - 1)].TrimEnd() + "…";
     }
 
     /// <summary>Same nazwy funkcji (bez adresów i argumentów), od najnowszej ramki.</summary>

@@ -1,5 +1,5 @@
 import { bugcheckInfo } from './bugchecks';
-import type { DiagReport, SystemInfo } from './diag';
+import type { DiagReport, NearEvent, ScreenInfo, SystemInfo } from './diag';
 import { judgeDisk, HEALTH_LABEL } from './disks';
 import { gpuDriverLabel } from './drivers';
 import type { Disk, DumpAnalysis, DumpFile } from './protocol';
@@ -39,11 +39,50 @@ export function bugcheckParams(d: DumpFile, a: DumpAnalysis): (string | null)[] 
 
 const WEEK = 7 * 86_400_000;
 
+const LEVEL: Record<number, string> = { 1: 'Krytyczny', 2: 'Błąd', 3: 'Ostrzeżenie' };
+
+/** Najpierw anonimizacja, potem skracanie: ucięty w połowie login albo nazwa komputera ominęłyby filtr. */
+function eventLine(e: NearEvent, san?: Sanitizer): string {
+  const msg = anonymize(e.message, san)
+    .replace(/S-1-5-21(?:-\d+)+/g, '<SID>')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const short = msg.length > 160 ? `${msg.slice(0, 159).trimEnd()}…` : msg;
+  const time = new Date(e.time).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return `- ${time} | ${LEVEL[e.level] ?? `poziom ${e.level}`} | ${e.provider} (ID ${e.id})${e.count > 1 ? ` ×${e.count}` : ''} | ${short || 'brak opisu'}`;
+}
+
+function screenText(s: ScreenInfo): string {
+  const info = [s.primary && 'główny', s.label.trim(), `skalowanie ${Math.round(s.scale * 100)}%`].filter(Boolean).join(', ');
+  return `${s.width}×${s.height}${s.hz ? ` @ ${s.hz} Hz` : ''} (${info})`;
+}
+
+/** ERROR_CODE i EXCEPTION_CODE: tylko niepuste, a przy tym samym kodzie tylko dokładniejszy opis. */
+function statusLines(a: DumpAnalysis): string[] {
+  const hex = (v: string) => (/0x([0-9a-f]+)/i.exec(v) ?? /^([0-9a-f]{8,16})\b/i.exec(v))?.[1].toLowerCase().replace(/^0+/, '') ?? null;
+  let { errorCode: err, exceptionCode: exc } = a;
+  if (err && exc && hex(err) !== null && hex(err) === hex(exc)) {
+    if (err.length > exc.length) exc = null;
+    else err = null;
+  }
+  return [err && `- ERROR_CODE: ${err}`, exc && `- EXCEPTION_CODE: ${exc}`].filter((x): x is string => !!x);
+}
+
+export interface AiReportExtra {
+  /** null = nie udało się odczytać dziennika */
+  events: NearEvent[] | null;
+  screens: ScreenInfo[];
+}
+
 /** Zwięzły raport o jednym zrzucie, gotowy do wklejenia w czacie AI (zanonimizowany jak pozostałe). */
-export function buildAiDumpReport(sys: SystemInfo, d: DumpFile, a: DumpAnalysis, all: DumpFile[], san?: Sanitizer, now = Date.now()): string {
+export function buildAiDumpReport(sys: SystemInfo, d: DumpFile, a: DumpAnalysis, all: DumpFile[], extra: AiReportExtra, san?: Sanitizer, now = Date.now()): string {
   const info = bugcheckInfo(d.code ?? a.bugcheckCode);
   const at = (x: DumpFile) => x.time ?? x.modified;
-  const same = d.code ? all.filter((x) => x.code === d.code && now - at(x) <= WEEK).length : null;
+  const week = all.filter((x) => now - at(x) <= WEEK);
+  const same = d.code ? week.filter((x) => x.code === d.code).length : null;
+  const byCode = new Map<string, number>();
+  for (const x of week) if (x.code && x.code !== d.code) byCode.set(x.code, (byCode.get(x.code) ?? 0) + 1);
+  const others = [...byCode].sort((x, y) => y[1] - x[1]).map(([c, n]) => `${n}× ${c}`).join(', ') || 'brak';
   const kind = d.kind === 'livekernel' ? 'LiveDump diagnostyczny (system działał dalej, bez niebieskiego ekranu)' : `BSOD (${d.kind === 'memory' ? 'pełny zrzut pamięci' : 'minidump'})`;
   const p = bugcheckParams(d, a);
   const code = a.bugcheckCode ?? d.code;
@@ -57,17 +96,26 @@ export function buildAiDumpReport(sys: SystemInfo, d: DumpFile, a: DumpAnalysis,
       '',
       '## Sprzęt i system',
       ...hardwareLines(sys),
+      ...(extra.screens.length ? [`- Monitory: ${extra.screens.map(screenText).join(', ')}`] : []),
       '',
       '## Kontekst zrzutu',
       `- Plik: ${d.name}`,
       `- Data: ${dt(at(d))}`,
       `- Typ: ${kind}`,
       `- System Uptime: ${a.systemUptime ?? 'brak danych'}`,
-      `- Częstotliwość: ${same === null ? 'nieznana (brak kodu w nagłówku)' : `zrzuty z kodem ${d.code} w ostatnich 7 dniach: ${same}`}`,
+      `- Częstotliwość: ${same === null ? 'nieznana (brak kodu w nagłówku)' : `zrzuty z kodem ${d.code} w ostatnich 7 dniach: ${same}`} (inne kody: ${others})`,
+      '',
+      '## Zdarzenia systemowe (±5 min od zrzutu)',
+      ...(extra.events === null
+        ? ['- Nie udało się odczytać dziennika zdarzeń.']
+        : extra.events.length
+          ? extra.events.map((e) => eventLine(e, san))
+          : ['- Brak błędów i ostrzeżeń w oknie ±5 min.']),
       '',
       '## Wynik WinDbg (`!analyze -v`)',
       `- BUGCHECK_CODE: ${code ?? '—'}${info ? ` (${info.name})` : ''}`,
       ...p.map((v, i) => `- Arg${i + 1} (BUGCHECK_P${i + 1}): ${v ?? '—'}`),
+      ...statusLines(a),
       `- PROCESS_NAME: ${a.processName ?? '—'}`,
       `- MODULE_NAME: ${a.moduleName ?? '—'}`,
       `- IMAGE_NAME: ${a.imageName ?? '—'}${a.imageVersion ? ` (IMAGE_VERSION: ${a.imageVersion})` : ''}`,

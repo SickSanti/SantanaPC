@@ -188,6 +188,9 @@ export interface DumpAnalysis {
   stackText?: string | null;
   /** tylko sidecar → proces główny: kopia zrzutu do analizy na koncie użytkownika */
   dumpCopy?: string | null;
+  // Od aplikacji 1.2.3; zwykle tylko dla niebieskich ekranów.
+  errorCode?: string | null;
+  exceptionCode?: string | null;
 }
 
 export interface DumpAnalysisMessage {

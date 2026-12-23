@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CdbInfo, DumpConfig, RawEvent, SystemInfo } from '../shared/diag';
+import type { CdbInfo, DumpConfig, NearEvent, RawEvent, SystemInfo } from '../shared/diag';
 
 /*
   Zbieranie danych do diagnostyki — wszystko BEZ uprawnień administratora:
@@ -82,15 +82,75 @@ export async function lastEventBefore(ms: number): Promise<number | null> {
   return t && Number.isFinite(t) ? t : null;
 }
 
+const NEAR_MS = 5 * 60_000;
+const NEAR_MAX = 5;
+/** Źródła, które mówią coś o przyczynie awarii — mają pierwszeństwo przed resztą (np. częstym DistributedCOM). */
+const NEAR_KEY = /nvlddmkm|amdkmdag|amdwddmg|igfx|^display$|dxgkrnl|whea|kernel-power|bugcheck|SystemErrorReporting|^disk$|stornvme|storahci|iastor|ntfs|volmgr|^application (error|hang)$/i;
+
+/** Błędy i ostrzeżenia z jednego dziennika w podanym czasie, z opisem. null = dziennika nie dało się odczytać w 8 s. */
+function readNear(log: RawEvent['log'], from: number, to: number): Promise<NearEvent[] | null> {
+  const iso = (t: number) => new Date(t).toISOString();
+  const query = `*[System[(Level=1 or Level=2 or Level=3) and TimeCreated[@SystemTime>='${iso(from)}' and @SystemTime<='${iso(to)}']]]`;
+  return new Promise((resolve) => {
+    // RenderedXml daje gotowy opis, a /uni:true poprawne polskie znaki.
+    execFile(
+      'wevtutil.exe',
+      ['qe', log, `/q:${query}`, '/f:RenderedXml', '/uni:true', '/rd:true', '/c:1000'],
+      { windowsHide: true, maxBuffer: 32 << 20, timeout: 8000, encoding: 'utf16le' },
+      (err, out) => {
+        if (err) return resolve(null);
+        resolve(
+          [...out.matchAll(/<Event [\s\S]*?<\/Event>/g)].flatMap(([xml]) =>
+            parseEventXml(xml, log).map((e) => ({
+              time: e.time,
+              level: e.level,
+              provider: e.provider,
+              id: e.id,
+              message: decode(/<Message>([\s\S]*?)<\/Message>/.exec(xml)?.[1] ?? '') || [...Object.values(e.data), ...e.unnamed].filter(Boolean).join(', '),
+              count: 1,
+            })),
+          ),
+        );
+      },
+    );
+  });
+}
+
+/**
+ * Najwyżej 5 błędów i ostrzeżeń najbliższych podanej chwili (±5 min), chronologicznie. Powtórzenia są zwinięte do najbliższego.
+ * null = nie wiadomo (dziennik nieodczytany i nic nie znaleziono). Nigdy nie rzuca błędu.
+ */
+export async function eventsNear(at: number): Promise<NearEvent[] | null> {
+  try {
+    const logs = await Promise.all([readNear('System', at - NEAR_MS, at + NEAR_MS), readNear('Application', at - NEAR_MS, at + NEAR_MS)]);
+    const dist = (e: NearEvent) => Math.abs(e.time - at);
+    const groups = new Map<string, NearEvent>();
+    for (const e of logs.flatMap((l) => l ?? []).sort((a, b) => dist(a) - dist(b))) {
+      const key = `${e.provider}|${e.id}|${e.level}`;
+      const g = groups.get(key);
+      if (g) g.count++;
+      else groups.set(key, e);
+    }
+    const all = [...groups.values()];
+    if (!all.length && logs.includes(null)) return null;
+    const key = all.filter((e) => NEAR_KEY.test(e.provider));
+    const rest = all.filter((e) => !NEAR_KEY.test(e.provider));
+    return [...key, ...rest].slice(0, NEAR_MAX).sort((a, b) => a.time - b.time);
+  } catch {
+    return null;
+  }
+}
+
 // ---------- system, ustawienia zrzutów, cdb (jedno wywołanie PowerShell) ----------
 
+// Mikrokod („Update Revision”): starsze Windows zapisują 8 bajtów (wersja w drugiej połowie), nowsze kompilacje tylko 4.
 const PS_SCRIPT = `
 $ErrorActionPreference='SilentlyContinue'
 $os=Get-CimInstance Win32_OperatingSystem
 $cpu=Get-CimInstance Win32_Processor | Select-Object -First 1
 $bb=Get-ItemProperty 'HKLM:\\HARDWARE\\DESCRIPTION\\System\\BIOS'
 $cp=Get-ItemProperty 'HKLM:\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0'
-$mc=$null; if ($cp.'Update Revision') { $b=[byte[]]$cp.'Update Revision'; if ($b.Length -ge 8) { $mc='0x'+[BitConverter]::ToUInt32($b,4).ToString('X') } }
+$mc=$null; if ($cp.'Update Revision') { $b=[byte[]]$cp.'Update Revision'; if ($b.Length -ge 4) { $at=if ($b.Length -ge 8) { 4 } else { 0 }; $v=[BitConverter]::ToUInt32($b,$at); if ($v) { $mc='0x'+$v.ToString('X') } } }
 $ver=Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion'
 $gpu=@(Get-CimInstance Win32_VideoController | ForEach-Object { @{ name=$_.Name; driver=$_.DriverVersion } })
 $ram=@(Get-CimInstance Win32_PhysicalMemory | ForEach-Object { @{ maker=$_.Manufacturer; part=($_.PartNumber -as [string]).Trim(); gb=[math]::Round($_.Capacity/1GB); speed=$_.ConfiguredClockSpeed } })

@@ -218,4 +218,6 @@ Po każdym etapie podaj użytkownikowi konkretne kroki testu.
 - Parser `CdbOutput.cs`, walidacja debuggera `DebuggerPath.cs`, tryb awaryjny `DumpCopies.cs` + `main/cdb-user.ts` (opis w `protocol.md`).
 - Nowe pola analizy są opcjonalne: starsze wpisy w `analyses.json` działają i mają przycisk „Analizuj ponownie”. Puste wpisy z `ok=true` są pomijane (`usable`).
 - „Kopiuj raport dla AI”: `buildAiDumpReport` w `shared/report.ts`, zanonimizowany; sterownik NVIDIA jako `621.47 (32.0.16.2147)`.
+- Rozszerzenie raportu (2026-12-23, wydane jako 1.2.3): inne kody z 7 dni, `ERROR_CODE`/`EXCEPTION_CODE` (tylko gdy są), monitory z `screen` Electrona, zdarzenia ±5 min (`eventsNear` w `main/diagnostics.ts`: osobne zapytanie `wevtutil` RenderedXml, limit 8 s, powtórzenia zwinięte jako ×N, najpierw źródła GPU/WHEA/zasilanie/dyski). Opisy zdarzeń anonimizować przed skróceniem.
+- Mikrokod (2026-12-23, wydane jako 1.2.3): w nowszych kompilacjach Windows rejestr `Update Revision` ma 4 bajty zamiast 8; odczyt obsługuje oba formaty.
 - Testy UI bez sprzętu: `SANTANA_SIDECAR` wskazujący atrapę. Nie uruchamiać drugiego prawdziwego sidecara obok zainstalowanej aplikacji: wspólny znacznik wentylatorów `fans-active`.
