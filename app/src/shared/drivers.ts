@@ -142,6 +142,12 @@ export function nvidiaVersion(v: string): string | null {
   return `${s.slice(0, 3)}.${s.slice(3)}`;
 }
 
+/** „621.47 (32.0.16.2147)” dla NVIDII, dla pozostałych wersja z Windows. */
+export function gpuDriverLabel(name: string, driver: string): string {
+  const v = vendorOf('', name) === 'nvidia' ? nvidiaVersion(driver) : null;
+  return v ? `${v} (${driver})` : driver;
+}
+
 function vendorOf(provider: string, name: string): 'nvidia' | 'amd' | 'intel' | 'realtek' | 'other' {
   const s = `${provider} ${name}`.toLowerCase();
   if (s.includes('nvidia')) return 'nvidia';

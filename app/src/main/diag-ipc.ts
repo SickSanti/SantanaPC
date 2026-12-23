@@ -1,20 +1,25 @@
 import { execFile } from 'node:child_process';
-import { clipboard, ipcMain, shell } from 'electron';
+import { clipboard, ipcMain } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CdbInfo, DiagReport, DumpsResult } from '../shared/diag';
+import type { DiagReport, DumpsResult, InstallWinDbgResult } from '../shared/diag';
 import { buildReport, crashCandidates } from '../shared/diagnose';
 import type { Disk, DumpAnalysis, DumpFile } from '../shared/protocol';
-import { buildTextReport } from '../shared/report';
+import { buildAiDumpReport, buildTextReport } from '../shared/report';
+import { runCdbAsUser } from './cdb-user';
 import { cdbInfo, collectEvents, dumpConfig, lastEventBefore, systemInfo } from './diagnostics';
 import type { IncidentStore } from './incidents';
 import type { SidecarManager } from './sidecar';
 import { localSanitizer } from './local-identity';
+import { userSid } from './user-sid';
 
 /*
   IPC diagnostyki. Dzienniki czyta proces główny (bez administratora), zrzuty — sidecar (administrator).
   Wyniki analiz cdb są zapamiętywane w analyses.json (analiza trwa kilkanaście sekund).
 */
+
+/** Starsze wersje zapisywały jako udane także puste wyniki — takie pomijamy, żeby dało się ponowić analizę. */
+const usable = (a: DumpAnalysis) => a.ok && !!(a.bugcheckCode || a.failureBucket || a.symbolName);
 
 export function registerDiagnostics(opts: { userData: string; sidecar: SidecarManager; incidents: () => IncidentStore | null; disks: () => Disk[] | null }) {
   const { userData, sidecar } = opts;
@@ -61,40 +66,41 @@ export function registerDiagnostics(opts: { userData: string; sidecar: SidecarMa
     lastDumps = res.dumps;
     // Analizy tylko dla plików, które nadal istnieją i się nie zmieniły.
     const valid: Record<string, DumpAnalysis> = {};
-    for (const d of res.dumps) if (analyses[d.path] && analyses[d.path].modified === d.modified) valid[d.path] = analyses[d.path];
+    for (const d of res.dumps) {
+      const a = analyses[d.path];
+      if (a && a.modified === d.modified && usable(a)) valid[d.path] = a;
+    }
     return { dumps: res.dumps, error: res.error, analyses: valid };
   }
   ipcMain.handle('diag:dumps', () => listDumps());
 
   ipcMain.handle('diag:cdb', () => cdbInfo(userData));
 
-  // WinDbg ze Sklepu (MSIX, bez administratora) przez winget — jedno kliknięcie zamiast PowerShella.
-  // Bez wingeta (starsze Windows): oficjalny instalator Microsoftu w przeglądarce (App Installer).
-  let installing: Promise<{ ok: boolean; message: string; cdb: CdbInfo }> | null = null;
+  // WinDbg to paczka MSIX: rejestruje się na koncie użytkownika, więc instaluje ją Electron, a nie sidecar (administrator).
+  let installing: Promise<InstallWinDbgResult> | null = null;
   ipcMain.handle('diag:install-windbg', () => {
-    installing ??= (async () => {
-      const before = await cdbInfo(userData, true);
-      if (before.path) return { ok: true, message: 'WinDbg jest już zainstalowany.', cdb: before };
-      const r = await new Promise<{ code: number | null; err: { code?: string | number | null } | null; out: string }>((resolve) => {
+    installing ??= (async (): Promise<InstallWinDbgResult> => {
+      const before = cdbInfo(userData);
+      if (before.path) return { ok: true, message: 'Silnik analizy jest już zainstalowany.', cdb: before };
+      const r = await new Promise<{ code: string | number | null; out: string }>((resolve) => {
         execFile(
           'winget.exe',
-          ['install', '--id', 'Microsoft.WinDbg', '--exact', '--source', 'winget', '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'],
+          ['install', '--id', 'Microsoft.WinDbg', '--exact', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'],
           { windowsHide: true, timeout: 10 * 60_000, maxBuffer: 4 * 1024 * 1024 },
-          (err, stdout) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : null) : 0, err, out: String(stdout ?? '') }),
+          (err, stdout) => resolve({ code: err ? (err.code ?? null) : 0, out: String(stdout ?? '') }),
         );
       });
-      const after = await cdbInfo(userData, true);
-      if (after.path) return { ok: true, message: 'WinDbg zainstalowany — możesz analizować zrzuty.', cdb: after };
-      if (r.err?.code === 'ENOENT') {
-        void shell.openExternal('https://aka.ms/windbg/download');
+      const after = cdbInfo(userData);
+      if (after.path) return { ok: true, message: 'Silnik analizy zainstalowany — możesz analizować zrzuty.', cdb: after };
+      if (r.code === 'ENOENT') return { ok: false, message: 'Na tym komputerze nie ma narzędzia winget.', cdb: after };
+      if (r.code === 0)
         return {
           ok: false,
-          message: 'Brak narzędzia winget. Otworzyłem oficjalną stronę Microsoftu z instalatorem WinDbg — kliknij „Zainstaluj”, potem wróć tutaj i odśwież.',
+          message: 'WinDbg jest zainstalowany, ale alias „cdbX64.exe” jest wyłączony. Włącz go: Ustawienia → Aplikacje → Zaawansowane ustawienia aplikacji → Aliasy wykonywania aplikacji.',
           cdb: after,
         };
-      }
       const tail = r.out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^[-\\|/█▒ ]+$/.test(l)).slice(-2).join(' ');
-      return { ok: false, message: `Instalacja nie powiodła się${r.code !== null ? ` (kod ${r.code})` : ''}. ${tail}`.trim(), cdb: after };
+      return { ok: false, message: `Instalacja nie powiodła się${typeof r.code === 'number' ? ` (kod 0x${(r.code >>> 0).toString(16).toUpperCase()})` : ''}. ${tail}`.trim(), cdb: after };
     })().finally(() => (installing = null));
     return installing;
   });
@@ -116,12 +122,20 @@ export function registerDiagnostics(opts: { userData: string; sidecar: SidecarMa
     if (typeof dumpPath !== 'string') return fail('Zła ścieżka.');
     const dump = lastDumps.find((d) => d.path === dumpPath);
     if (!dump) return fail('Nie ma takiego zrzutu — odśwież listę.');
-    const cdb = await cdbInfo(userData);
-    if (!cdb.path) return fail('Brak narzędzia WinDbg (cdb.exe).');
+    const cdb = cdbInfo(userData);
+    if (!cdb.path) return fail('Brak silnika analizy (WinDbg). Zainstaluj go przyciskiem pod listą zrzutów.');
+    const sid = await userSid();
     const wait = sidecar.waitFor('dumpAnalysis', (a) => a.path === dumpPath, 7 * 60_000);
-    if (!sidecar.send({ cmd: 'analyzeDump', path: dumpPath, cdb: cdb.path, symbols: cdb.symbolCache })) return fail('Czujniki nie działają.');
-    const res = (await wait) ?? fail('Analiza nie zakończyła się w 7 minut.');
-    if (res.ok) {
+    if (!sidecar.send({ cmd: 'analyzeDump', path: dumpPath, cdb: cdb.path, symbols: cdb.symbolCache, sid })) return fail('Czujniki nie działają.');
+    let res = (await wait) ?? fail('Analiza nie zakończyła się w 7 minut.');
+    if (res.dumpCopy) {
+      // Windows zablokował debugger w procesie administratora: uruchamiamy go tutaj, a sidecar czyta wynik i usuwa kopię.
+      const out = await runCdbAsUser(cdb.path, res.dumpCopy, cdb.symbolCache);
+      const parsed = sidecar.waitFor('dumpAnalysis', (a) => a.path === dumpPath, 30_000);
+      if (!sidecar.send({ cmd: 'parseDump', path: dumpPath, ...out })) return fail('Czujniki nie działają.');
+      res = (await parsed) ?? fail('Brak odpowiedzi przy odczycie wyniku analizy.');
+    }
+    if (usable(res)) {
       analyses[dumpPath] = { ...res, modified: dump.modified };
       saveAnalyses();
     }
@@ -133,6 +147,15 @@ export function registerDiagnostics(opts: { userData: string; sidecar: SidecarMa
     if (!sidecar.send({ cmd: 'enableSmallDumps' })) return { ok: false, message: 'Czujniki nie działają.' };
     const r = await wait;
     return r ? { ok: r.ok, message: r.message } : { ok: false, message: 'Brak odpowiedzi.' };
+  });
+
+  /** Raport o jednym przeanalizowanym zrzucie, do wklejenia w czacie AI. */
+  ipcMain.handle('diag:copy-ai-report', async (_e, dumpPath: unknown): Promise<boolean> => {
+    const dump = lastDumps.find((d) => d.path === dumpPath);
+    const a = dump && analyses[dump.path];
+    if (!dump || !a || a.modified !== dump.modified || !usable(a)) return false;
+    clipboard.writeText(buildAiDumpReport(await systemInfo(), dump, a, lastDumps, localSanitizer((opts.disks() ?? []).map((d) => d.key ?? ''))));
+    return true;
   });
 
   ipcMain.handle('diag:copy-report', async () => {

@@ -59,6 +59,7 @@ const api: SantanaApi = {
   diagAnalyze: (p) => ipcRenderer.invoke('diag:analyze', p),
   diagEnableDumps: () => ipcRenderer.invoke('diag:enable-dumps'),
   diagCopyReport: () => ipcRenderer.invoke('diag:copy-report'),
+  diagCopyAiReport: (p) => ipcRenderer.invoke('diag:copy-ai-report', p),
   openExternal: (target) => ipcRenderer.send('open-external', target),
   restartSidecar: () => ipcRenderer.send('sidecar:restart'),
   setNotify: (patch) => ipcRenderer.invoke('settings:set-notify', patch),

@@ -59,7 +59,7 @@ Dwa tryby czujników:
   - wnioski z akcjami po polsku.
 - `shared/bugchecks.ts`: baza kodów BSOD po polsku. `shared/report.ts`: raport Markdown, zanonimizowany (`anonymize`).
 - `main/diag-ipc.ts`: IPC; wyniki cdb zapamiętywane w `analyses.json`. Symbole Microsoftu idą do `userData\symbols`. Gdy na dysku systemowym jest mniej niż 50 GB wolnego, trafiają na inny dysk z największą ilością miejsca: `X:\SantanaPC-cache\symbols` (u użytkownika D:).
-- cdb: WinDbg ze Sklepu (`Get-AppxPackage Microsoft.WinDbg` → `amd64\cdb.exe`) działa wywołany bezpośrednio. Analiza zrzutu 0x193 trwa ok. 15 s. Od 1.0.5 przycisk „Zainstaluj WinDbg” (`diag:install-windbg`): `winget install Microsoft.WinDbg` z procesu głównego (MSIX, bez administratora), a bez wingeta otwiera `aka.ms/windbg/download`. Nie dołączamy WinDbg do instalatora, bo licencja Microsoftu na to nie pozwala.
+- cdb: kolejność w `cdbInfo()` to Windows Kits (x86, x64), potem alias `%LOCALAPPDATA%\Microsoft\WindowsApps\cdbX64.exe`. Nigdy bezpośrednio z `Program Files\WindowsApps` (odmowa dostępu). Alias wykrywać przez `lstat`, bo `existsSync` zwraca dla niego false. Instalacja: `winget install Microsoft.WinDbg` z procesu głównego, a gdy się nie uda, przycisk do Microsoft Store. Nie dołączamy WinDbg do instalatora, bo licencja Microsoftu na to nie pozwala.
 - Zrzuty jądra „watchdog” Windows przenosi do `ProgramData\Microsoft\Windows\WER\ReportQueue\Kernel_*`, a nie zostawia w `LiveKernelReports`.
 - Narzędzia programisty w sidecarze: `--diag-storage`, `--diag-signals`, `--diag-dumps --analyze <kod> <cdb> <symbole>`.
 - Wyniki u użytkownika (2026-12-11):
@@ -213,3 +213,9 @@ Po każdym etapie podaj użytkownikowi konkretne kroki testu.
 - `main/activation.ts`: powiadomienia otwierają `santanapc://open/<cel>`; drugi egzemplarz zapisuje cel z białej listy do `%APPDATA%\SantanaPC\activation\signal`, działający sprawdza plik co 0,4 s. Nie dodawać tam żadnych ścieżek ani parametrów (granica uprawnień).
 - Wersja przenośna zostaje przy COM. Otwarcie okna, gdy czeka aktualizacja, od razu o nią pyta (raz na wersję w sesji).
 - Do sprawdzenia po instalacji: kliknięcie przy aplikacji uruchomionej z Harmonogramu.
+
+## Analiza zrzutów i raport dla AI (2026-12-23, wydane jako 1.2.2, protokół v7)
+- Parser `CdbOutput.cs`, walidacja debuggera `DebuggerPath.cs`, tryb awaryjny `DumpCopies.cs` + `main/cdb-user.ts` (opis w `protocol.md`).
+- Nowe pola analizy są opcjonalne: starsze wpisy w `analyses.json` działają i mają przycisk „Analizuj ponownie”. Puste wpisy z `ok=true` są pomijane (`usable`).
+- „Kopiuj raport dla AI”: `buildAiDumpReport` w `shared/report.ts`, zanonimizowany; sterownik NVIDIA jako `621.47 (32.0.16.2147)`.
+- Testy UI bez sprzętu: `SANTANA_SIDECAR` wskazujący atrapę. Nie uruchamiać drugiego prawdziwego sidecara obok zainstalowanej aplikacji: wspólny znacznik wentylatorów `fans-active`.

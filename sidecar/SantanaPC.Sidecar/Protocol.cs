@@ -8,7 +8,7 @@ namespace SantanaPC.Sidecar;
 
 public static class ProtocolInfo
 {
-    public const int Version = 6;
+    public const int Version = 7;
 }
 
 // ---------- sidecar → Electron ----------
@@ -128,7 +128,17 @@ public sealed record DumpAnalysisDto(
     string? ProcessName,
     string? FailureBucket,
     string? SymbolName,
-    string? Text);
+    string? Text,
+    // od v7
+    string? SystemUptime = null,
+    string? BugcheckP1 = null,
+    string? BugcheckP2 = null,
+    string? BugcheckP3 = null,
+    string? BugcheckP4 = null,
+    string? ImageVersion = null,
+    string? StackText = null,
+    /// <summary>Tymczasowa kopia zrzutu: sidecar nie mógł uruchomić WinDbg, ma to zrobić Electron i odesłać „parseDump”.</summary>
+    string? DumpCopy = null);
 
 public sealed record DumpAnalysisMessage(DumpAnalysisDto Analysis)
 {
@@ -204,9 +214,10 @@ public sealed record AuditInfoMessage(IReadOnlyList<MonitorDto> Monitors, IReadO
 
 // ---------- Electron → sidecar ----------
 
-public sealed record Command(string Cmd, string? Token, int? Ms, string? Path = null, string? Cdb = null, string? Symbols = null, string? Id = null, double? Duty = null, bool? Enabled = null, string? Sid = null, IReadOnlyList<string>? Names = null);
+public sealed record Command(string Cmd, string? Token, int? Ms, string? Path = null, string? Cdb = null, string? Symbols = null, string? Id = null, double? Duty = null, bool? Enabled = null, string? Sid = null, IReadOnlyList<string>? Names = null, string? Text = null, int? ExitCode = null, string? Error = null);
 // instalacja: "setAutostart" (enabled, sid), "queryAutostart", "installPawnIo" → actionResult
-// cmd: "auth" (token), "setInterval" (ms), "refreshDisks", "listDumps", "analyzeDump" (path, cdb, symbols),
+// cmd: "auth" (token), "setInterval" (ms), "refreshDisks", "listDumps", "analyzeDump" (path, cdb, symbols, sid),
+//      "parseDump" (path, text + exitCode albo error) → dumpAnalysis, usuwa kopię zrzutu,
 //      "enableSmallDumps", "shutdown", "auditProbe" (→ auditInfo),
 //      procesy: "watch" (names) → snapshot.running, "listProcesses" → processes,
 //      wentylatory: "fanSet" (id, duty), "fanAuto" (id), "fanAutoAll", "fanKeepalive", "fanCalibrate" (id),

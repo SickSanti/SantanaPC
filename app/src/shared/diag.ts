@@ -105,3 +105,9 @@ export interface CdbInfo {
   path: string | null;
   symbolCache: string;
 }
+
+export interface InstallWinDbgResult {
+  ok: boolean;
+  message: string;
+  cdb: CdbInfo;
+}

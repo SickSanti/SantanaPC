@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { bugcheckInfo } from '../../shared/bugchecks';
 import type { CdbInfo, DayCell, DiagCategory, DiagReport, DumpsResult, Finding, Sev, TimelineItem } from '../../shared/diag';
 import type { DumpAnalysis, DumpFile } from '../../shared/protocol';
+import { bugcheckParams } from '../../shared/report';
 import { useSource } from '../lib/source';
 
 /*
@@ -271,28 +272,64 @@ function Crashes({ report, onOpenIncident }: { report: DiagReport; onOpenInciden
 
 // ---------- zrzuty ----------
 
-/** Jedno kliknięcie zamiast PowerShella: WinDbg ze Sklepu przez winget (bez administratora, ok. 100 MB). */
+/** Silnik analizy na żądanie: WinDbg przez winget, na koncie użytkownika. Gdy się nie uda — Microsoft Store. */
 function InstallWinDbg({ onDone }: { onDone: (c: CdbInfo) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [secs, setSecs] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const busy = startedAt !== null;
+
+  useEffect(() => {
+    if (startedAt === null) return;
+    const t = setInterval(() => setSecs(Math.round((Date.now() - startedAt) / 1000)), 1000);
+    return () => clearInterval(t);
+  }, [startedAt]);
+
   const run = async () => {
-    setBusy(true);
-    setMsg(null);
-    const r = await window.santana.diagInstallWinDbg();
-    setBusy(false);
-    setMsg({ ok: r.ok, text: r.message });
-    if (r.cdb.path) onDone(r.cdb);
+    setSecs(0);
+    setStartedAt(Date.now());
+    setError(null);
+    try {
+      const r = await window.santana.diagInstallWinDbg();
+      if (r.cdb.path) onDone(r.cdb);
+      else setError(r.message);
+    } finally {
+      setStartedAt(null);
+    }
   };
+  const refresh = async () => {
+    const c = await window.santana.diagCdb();
+    if (c.path) onDone(c);
+    else setError('Nadal nie widzę silnika analizy. Poczekaj, aż Microsoft Store skończy instalację, i odśwież ponownie.');
+  };
+
   return (
-    <div className="flex flex-wrap items-center gap-3 border-t border-[var(--line)] px-4 py-3 text-[13px] leading-relaxed text-[var(--text-2)]">
-      <span className="min-w-[240px] flex-1">
-        Do analizy poziomu 2 potrzebny jest darmowy debugger WinDbg od Microsoftu (ok. 100 MB, ze Sklepu Microsoft).
-        {busy && <span className="block text-[12px] text-[var(--text-3)]">Pobieram i instaluję… zwykle 1–3 minuty.</span>}
-        {msg && <span className={`block text-[12px] ${msg.ok ? 'text-[var(--ok)]' : 'text-[var(--warn)]'}`}>{msg.text}</span>}
-      </span>
-      <button className="btn" disabled={busy} onClick={run}>
-        {busy ? 'Instaluję…' : 'Zainstaluj WinDbg'}
-      </button>
+    <div className="flex flex-col gap-2 border-t border-[var(--line)] px-4 py-3 text-[13px] leading-relaxed text-[var(--text-2)]">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="min-w-[240px] flex-1">Do analizy poziomu 2 potrzebny jest darmowy WinDbg od Microsoftu.</span>
+        <button className="btn" disabled={busy} onClick={run}>
+          {busy ? `Instaluję… ${secs} s` : 'Zainstaluj silnik analizy (WinDbg)'}
+        </button>
+      </div>
+      {busy && (
+        <div role="progressbar" aria-label="Instalacja silnika analizy" className="h-1 overflow-hidden rounded-full bg-[var(--line)]">
+          <motion.div className="h-full w-1/4 rounded-full bg-[var(--text-2)]" animate={{ x: ['-100%', '400%'] }} transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }} />
+        </div>
+      )}
+      {error && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="min-w-[240px] flex-1">
+            <span className="block text-[var(--warn)]">{error}</span>
+            Możesz też zainstalować WinDbg ze sklepu Microsoft Store, a potem wrócić tutaj i kliknąć „Odśwież”.
+          </span>
+          <button className="btn" onClick={() => window.santana.openExternal('windbg-store')}>
+            Otwórz Microsoft Store
+          </button>
+          <button className="btn btn-ghost" onClick={refresh}>
+            Odśwież
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -316,7 +353,13 @@ function Dumps({ isAdmin, advanced, report, onChanged }: { isAdmin: boolean; adv
   const analyze = async (d: DumpFile) => {
     setBusy(d.path);
     const a = await window.santana.diagAnalyze(d.path);
-    setRes((r) => (r ? { ...r, analyses: { ...r.analyses, [d.path]: a } } : r));
+    // Nieudane ponowienie nie kasuje wcześniejszego dobrego wyniku.
+    const keep = !a.ok && res?.analyses[d.path]?.ok;
+    if (keep) setMsg(`Ponowna analiza nie powiodła się: ${a.error}`);
+    else {
+      setMsg(null);
+      setRes((r) => (r ? { ...r, analyses: { ...r.analyses, [d.path]: a } } : r));
+    }
     setOpen(d.path);
     setBusy(null);
   };
@@ -383,14 +426,16 @@ function Dumps({ isAdmin, advanced, report, onChanged }: { isAdmin: boolean; adv
                 ) : src.readOnly ? (
                   <span className="text-[12px] text-[var(--text-3)]">bez analizy poziomu 2</span>
                 ) : (
-                  <button className="btn h-7 text-[12px]" disabled={!!busy || !cdb?.path} onClick={() => analyze(d)} title={cdb?.path ? 'Analiza debuggerem Microsoft (cdb !analyze -v)' : 'Brak WinDbg'}>
+                  <button className="btn h-7 text-[12px]" disabled={!!busy || !cdb?.path} onClick={() => analyze(d)} title={cdb?.path ? 'Analiza debuggerem Microsoft (cdb !analyze -v)' : 'Najpierw zainstaluj silnik analizy (przycisk pod listą)'}>
                     {busy === d.path ? 'Analizuję… (do 1 min)' : 'Analizuj (poziom 2)'}
                   </button>
                 )}
               </div>
               {info && <div className="pt-1 pl-[18px] text-[13px] leading-relaxed text-[var(--text-2)]">{info.plain}</div>}
               {a && !a.ok && <div className="pt-1 pl-[18px] text-[13px] text-[var(--warn)]">{a.error}</div>}
-              {a?.ok && open === d.path && <AnalysisView a={a} advanced={advanced} />}
+              {a?.ok && open === d.path && (
+                <AnalysisView d={d} a={a} readOnly={src.readOnly} busy={busy === d.path} onRetry={!busy && cdb?.path ? () => void analyze(d) : null} />
+              )}
             </div>
           );
         })
@@ -401,30 +446,58 @@ function Dumps({ isAdmin, advanced, report, onChanged }: { isAdmin: boolean; adv
   );
 }
 
-function AnalysisView({ a, advanced }: { a: DumpAnalysis; advanced: boolean }) {
-  const rows: [string, string | null][] = [
-    ['Moduł (podejrzany)', a.imageName ?? a.moduleName],
+function AnalysisView({ d, a, readOnly, busy, onRetry }: { d: DumpFile; a: DumpAnalysis; readOnly: boolean; busy: boolean; onRetry: (() => void) | null }) {
+  const [copied, setCopied] = useState<'ok' | 'fail' | null>(null);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(null), 5000);
+    return () => clearTimeout(t);
+  }, [copied]);
+  const copy = async () => setCopied((await window.santana.diagCopyAiReport(d.path)) ? 'ok' : 'fail');
+
+  const p1 = bugcheckParams(d, a)[0];
+  const image = a.imageName ?? a.moduleName;
+  const rows: [string, string | null | undefined][] = [
+    ['Kod błędu', [a.bugcheckCode ?? d.code, p1 && `Arg1: ${p1}`].filter(Boolean).join(' · ')],
     ['Proces', a.processName],
+    ['Moduł / obraz', image && a.imageVersion ? `${image} (${a.imageVersion})` : image],
     ['Funkcja', a.symbolName],
-    ['Sygnatura błędu', a.failureBucket],
+    ['Sygnatura (bucket)', a.failureBucket],
+    ['Czas pracy systemu', a.systemUptime?.replace(/\bdays?\b/, 'dni')],
   ];
+  // Analiza z wersji sprzed 1.2.2: bez stosu i czasu pracy systemu.
+  const old = a.stackText === undefined;
   return (
     <div className="mt-2 ml-[18px] rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-2.5">
-      <div className="grid grid-cols-[140px_1fr] gap-x-3 gap-y-1 text-[13px]">
+      <div className="grid grid-cols-[150px_1fr] gap-x-3 gap-y-1 text-[13px]">
         {rows
           .filter(([, v]) => v)
           .map(([k, v]) => (
             <div key={k} className="contents">
               <span className="text-[var(--text-3)]">{k}</span>
-              <span className="num break-all">{v}</span>
+              <span className="num break-all select-text">{v}</span>
             </div>
           ))}
       </div>
       <p className="pt-2 text-[12px] leading-relaxed text-[var(--text-3)]">
         Moduł to plik, w którym zatrzymał się procesor w chwili błędu. Pliki Windows (ntoskrnl, dxgkrnl) zwykle są „ofiarą”, a winowajcą jest sterownik lub sprzęt.
       </p>
-      {advanced && a.text && (
-        <details className="pt-1">
+      {!readOnly && (
+        <div className="flex flex-wrap items-center gap-2 pt-2.5">
+          <button className="btn" onClick={copy} aria-live="polite">
+            {copied === 'ok' ? 'Skopiowano — wklej do AI' : 'Kopiuj raport dla AI'}
+          </button>
+          {old && (
+            <button className="btn btn-ghost" disabled={busy || !onRetry} onClick={() => onRetry?.()}>
+              {busy ? 'Analizuję… (do 1 min)' : 'Analizuj ponownie'}
+            </button>
+          )}
+          {copied === 'fail' && <span className="text-[12px] text-[var(--warn)]">Nie udało się skopiować raportu. Odśwież listę zrzutów i spróbuj ponownie.</span>}
+          {old && <span className="text-[12px] text-[var(--text-3)]">Starsza analiza: ponów ją, żeby raport zawierał stos wywołań i czas pracy systemu.</span>}
+        </div>
+      )}
+      {a.text && (
+        <details className="pt-1.5">
           <summary className="label cursor-default py-1">Pełny wynik !analyze -v</summary>
           <pre className="num scroll mt-1 max-h-[360px] overflow-auto text-[12px] leading-snug whitespace-pre-wrap text-[var(--text-2)] select-text">{a.text}</pre>
         </details>

@@ -43,8 +43,9 @@ if (args.Contains("--diag-dumps"))
         var target = dumps.FirstOrDefault(d => d.Code == args[ai + 1]) ?? dumps.FirstOrDefault();
         if (target != null)
         {
-            var r = await DumpFiles.AnalyzeAsync(target.Path, args[ai + 2], args[ai + 3], CancellationToken.None);
-            w.WriteLine($"ANALIZA {target.Name}: ok={r.Ok} err={r.Error} code={r.BugcheckCode} str={r.BugcheckStr} module={r.ModuleName} image={r.ImageName} proc={r.ProcessName} bucket={r.FailureBucket} sym={r.SymbolName} textLen={r.Text?.Length}");
+            var r = await DumpFiles.AnalyzeAsync(target.Path, args[ai + 2], args[ai + 3], System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value, CancellationToken.None);
+            DumpCopies.RemoveAll();
+            w.WriteLine($"ANALIZA {target.Name}: ok={r.Ok} err={r.Error} code={r.BugcheckCode} str={r.BugcheckStr} module={r.ModuleName} image={r.ImageName} proc={r.ProcessName} bucket={r.FailureBucket} sym={r.SymbolName} textLen={r.Text?.Length} uptime={r.SystemUptime} p1={r.BugcheckP1} p2={r.BugcheckP2} p3={r.BugcheckP3} p4={r.BugcheckP4} imgver={r.ImageVersion} copy={r.DumpCopy}\n{r.StackText}");
         }
     }
     return 0;
@@ -192,8 +193,23 @@ _ = Task.Run(async () =>
                 _ = Task.Run(async () =>
                 {
                     DumpAnalysisDto res;
-                    try { res = await DumpFiles.AnalyzeAsync(cmd.Path, cmd.Cdb, cmd.Symbols, cts.Token); }
-                    catch (Exception ex) { res = new DumpAnalysisDto(cmd.Path, false, ex.Message, null, null, null, null, null, null, null, null); }
+                    try { res = await DumpFiles.AnalyzeAsync(cmd.Path, cmd.Cdb, cmd.Symbols, cmd.Sid, cts.Token); }
+                    catch (Exception ex) { res = DumpFiles.Fail(cmd.Path, ex.Message); }
+                    await Send(new DumpAnalysisMessage(res));
+                });
+                break;
+            case "parseDump" when cmd.Path != null:
+                _ = Task.Run(async () =>
+                {
+                    DumpAnalysisDto res;
+                    try
+                    {
+                        res = cmd.Text != null && cmd.ExitCode is { } code
+                            ? CdbOutput.Parse(cmd.Path, cmd.Text, code)
+                            : DumpFiles.Fail(cmd.Path, cmd.Error ?? "Analiza na koncie użytkownika nie powiodła się.");
+                    }
+                    catch (Exception ex) { res = DumpFiles.Fail(cmd.Path, ex.Message); }
+                    finally { DumpCopies.Remove(cmd.Path); }
                     await Send(new DumpAnalysisMessage(res));
                 });
                 break;
@@ -322,6 +338,7 @@ finally
 {
     // Fail-safe: każde wyjście z sidecara (także po zniknięciu Electrona) oddaje wentylatory BIOS-owi.
     try { fans?.Dispose(); } catch { }
+    try { DumpCopies.RemoveAll(); } catch { }
     hw?.Dispose();
     procs?.Dispose();
     transport.Dispose();

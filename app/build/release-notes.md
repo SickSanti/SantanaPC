@@ -1,3 +1,6 @@
-- Naprawione: gdy SantanaPC startowała razem z Windows, kliknięcie jej powiadomienia nic nie robiło. Teraz otwiera okno na właściwej zakładce, a powiadomienie o aktualizacji pokazuje pytanie o aktualizację.
-- Gdy czeka nowa wersja, SantanaPC mówi o niej od razu po otwarciu okna (raz na uruchomienie). „Pomiń tę wersję” nadal działa.
-- Ważne: w starszych wersjach klikanie powiadomień jeszcze nie działa, więc do tej wersji zaktualizuj się z menu ikony przy zegarze (prawy przycisk → „Aktualizuj do…”).
+- Analiza zrzutów pamięci (poziom 2) uruchamia teraz WinDbg w sposób obsługiwany przez Windows, co usuwa błąd „Odmowa dostępu”. Nieudana analiza pokazuje przyczynę i można ją ponowić.
+- Wynik analizy pokazuje więcej: parametr błędu, proces, moduł z wersją, sygnaturę i czas pracy systemu.
+- Nowy przycisk „Kopiuj raport dla AI”: zwięzły, zanonimizowany opis jednego zrzutu, gotowy do wklejenia w dowolnym czacie AI.
+- Nie masz WinDbg? Przycisk „Zainstaluj silnik analizy (WinDbg)” pobierze go od Microsoftu. Gdy to się nie uda, SantanaPC pomoże zainstalować go z Microsoft Store.
+- Raporty pokazują wersję sterownika NVIDIA w znanym zapisie, np. 621.47.
+- Gdzie to jest: włącz „Tryb zaawansowany”, potem Diagnostyka → Stabilność → Zrzuty pamięci. Potrzebne są uprawnienia administratora.

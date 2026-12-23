@@ -1,6 +1,6 @@
 // Komunikaty sidecara (C#) — lustro sidecar/SantanaPC.Sidecar/Protocol.cs. Opis: /protocol.md.
 
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 export type Mode = 'safe' | 'full';
 
@@ -177,6 +177,17 @@ export interface DumpAnalysis {
   failureBucket: string | null;
   symbolName: string | null;
   text: string | null;
+  // Od protokołu v7. Starsze wpisy w analyses.json i starsze paczki .santanapc tych pól nie mają.
+  systemUptime?: string | null;
+  bugcheckP1?: string | null;
+  bugcheckP2?: string | null;
+  bugcheckP3?: string | null;
+  bugcheckP4?: string | null;
+  imageVersion?: string | null;
+  /** najwyżej 20 ramek, po jednej w linii */
+  stackText?: string | null;
+  /** tylko sidecar → proces główny: kopia zrzutu do analizy na koncie użytkownika */
+  dumpCopy?: string | null;
 }
 
 export interface DumpAnalysisMessage {

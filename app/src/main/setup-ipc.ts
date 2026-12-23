@@ -2,6 +2,7 @@ import { app, ipcMain } from 'electron';
 import { execFile } from 'node:child_process';
 import type { AppInfo } from '../shared/types';
 import { getSettings, updateSettings } from './settings';
+import { userSid } from './user-sid';
 import type { SidecarManager } from './sidecar';
 
 /*
@@ -18,15 +19,6 @@ export function isInstalled(): boolean {
   return [process.env.ProgramFiles, process.env['ProgramFiles(x86)']]
     .filter((p): p is string => !!p)
     .some((p) => exe.startsWith(p.toLowerCase().replace(/\\?$/, '\\')));
-}
-
-function userSid(): Promise<string | null> {
-  return new Promise((resolve) => {
-    execFile('whoami.exe', ['/user', '/fo', 'csv', '/nh'], { windowsHide: true, timeout: 10_000 }, (err, out) => {
-      if (err) return resolve(null);
-      resolve(/"(S-1-5-21(?:-\d+){4})"/.exec(out)?.[1] ?? null);
-    });
-  });
 }
 
 export function registerSetup(opts: { sidecar: SidecarManager; restartSidecar: () => void }) {

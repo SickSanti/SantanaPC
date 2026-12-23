@@ -1,6 +1,7 @@
 import { bugcheckInfo } from './bugchecks';
-import type { DiagReport } from './diag';
+import type { DiagReport, SystemInfo } from './diag';
 import { judgeDisk, HEALTH_LABEL } from './disks';
+import { gpuDriverLabel } from './drivers';
 import type { Disk, DumpAnalysis, DumpFile } from './protocol';
 import { genericSanitizer, type Sanitizer } from './sanitize';
 
@@ -16,18 +17,77 @@ export function anonymize(s: string, san: Sanitizer = genericSanitizer()): strin
   return san.text(s);
 }
 
+/** Wspólne dla obu raportów: system, procesor, płyta, karta graficzna, RAM. */
+function hardwareLines(s: SystemInfo): string[] {
+  return [
+    `- System: ${s.os ?? '—'}`,
+    `- Procesor: ${s.cpu ?? '—'}${s.microcode ? ` (mikrokod ${s.microcode})` : ''}`,
+    `- Płyta główna: ${s.board ?? '—'}, BIOS ${s.bios ?? '—'}`,
+    ...s.gpus.map((g) => `- Karta graficzna: ${g.name}${g.driver ? `, sterownik ${gpuDriverLabel(g.name, g.driver)}` : ''}`),
+    `- RAM: ${s.ram.totalGB ?? '—'} GB${s.ram.speedMTs ? ` @ ${s.ram.speedMTs} MT/s` : ''}${s.ram.modules.length ? ` — ${s.ram.modules.join(', ')}` : ''}`,
+  ];
+}
+
+/** Parametry błędu P1–P4: z WinDbg, a dla starszych analiz z nagłówka zrzutu. */
+export function bugcheckParams(d: DumpFile, a: DumpAnalysis): (string | null)[] {
+  return [a.bugcheckP1, a.bugcheckP2, a.bugcheckP3, a.bugcheckP4].map((v, i) => {
+    if (v) return v;
+    const h = d.params?.[i];
+    return h ? `0x${h.replace(/^0x/i, '').replace(/^0+(?=.)/, '')}` : null;
+  });
+}
+
+const WEEK = 7 * 86_400_000;
+
+/** Zwięzły raport o jednym zrzucie, gotowy do wklejenia w czacie AI (zanonimizowany jak pozostałe). */
+export function buildAiDumpReport(sys: SystemInfo, d: DumpFile, a: DumpAnalysis, all: DumpFile[], san?: Sanitizer, now = Date.now()): string {
+  const info = bugcheckInfo(d.code ?? a.bugcheckCode);
+  const at = (x: DumpFile) => x.time ?? x.modified;
+  const same = d.code ? all.filter((x) => x.code === d.code && now - at(x) <= WEEK).length : null;
+  const kind = d.kind === 'livekernel' ? 'LiveDump diagnostyczny (system działał dalej, bez niebieskiego ekranu)' : `BSOD (${d.kind === 'memory' ? 'pełny zrzut pamięci' : 'minidump'})`;
+  const p = bugcheckParams(d, a);
+  const code = a.bugcheckCode ?? d.code;
+  return anonymize(
+    [
+      'Przeanalizuj poniższy zrzut pamięci z komputera z Windows i odpowiedz po polsku, prostym językiem:',
+      '1. Jaka jest najbardziej prawdopodobna przyczyna źródłowa: sprzęt, sterownik czy system Windows? Podaj, jak bardzo jesteś tego pewien i na czym to opierasz.',
+      '2. Czy jest powód do obaw? Weź pod uwagę typ zrzutu i to, jak często się powtarza.',
+      '3. Podaj konkretne kroki naprawcze, od najprostszego i najbezpieczniejszego.',
+      'Moduł wskazany przez WinDbg bywa tylko miejscem wykrycia błędu, a nie jego przyczyną. Jeśli danych jest za mało, napisz, czego brakuje.',
+      '',
+      '## Sprzęt i system',
+      ...hardwareLines(sys),
+      '',
+      '## Kontekst zrzutu',
+      `- Plik: ${d.name}`,
+      `- Data: ${dt(at(d))}`,
+      `- Typ: ${kind}`,
+      `- System Uptime: ${a.systemUptime ?? 'brak danych'}`,
+      `- Częstotliwość: ${same === null ? 'nieznana (brak kodu w nagłówku)' : `zrzuty z kodem ${d.code} w ostatnich 7 dniach: ${same}`}`,
+      '',
+      '## Wynik WinDbg (`!analyze -v`)',
+      `- BUGCHECK_CODE: ${code ?? '—'}${info ? ` (${info.name})` : ''}`,
+      ...p.map((v, i) => `- Arg${i + 1} (BUGCHECK_P${i + 1}): ${v ?? '—'}`),
+      `- PROCESS_NAME: ${a.processName ?? '—'}`,
+      `- MODULE_NAME: ${a.moduleName ?? '—'}`,
+      `- IMAGE_NAME: ${a.imageName ?? '—'}${a.imageVersion ? ` (IMAGE_VERSION: ${a.imageVersion})` : ''}`,
+      `- SYMBOL_NAME: ${a.symbolName ?? '—'}`,
+      `- FAILURE_BUCKET_ID: ${a.failureBucket ?? '—'}`,
+      '',
+      '## Stos wywołań (`STACK_TEXT`)',
+      ...(a.stackText ? ['```', ...a.stackText.split('\n').slice(0, 20), '```'] : ['Brak danych o stosie.']),
+    ].join('\n'),
+    san,
+  );
+}
+
 export function buildTextReport(r: DiagReport, disks: Disk[] | null, dumps: DumpFile[], analyses: Record<string, DumpAnalysis>, san?: Sanitizer): string {
   const L: string[] = [];
-  const s = r.system;
   L.push(`# Raport stabilności — SantanaPC`);
   L.push(`Wygenerowano: ${dt(r.generatedAt)} · okres: ostatnie ${r.days} dni`);
   L.push('');
   L.push('## Sprzęt');
-  L.push(`- System: ${s.os ?? '—'}`);
-  L.push(`- Procesor: ${s.cpu ?? '—'}${s.microcode ? ` (mikrokod ${s.microcode})` : ''}`);
-  L.push(`- Płyta główna: ${s.board ?? '—'}, BIOS ${s.bios ?? '—'}`);
-  for (const g of s.gpus) L.push(`- Karta graficzna: ${g.name}${g.driver ? ` (sterownik ${g.driver})` : ''}`);
-  L.push(`- RAM: ${s.ram.totalGB ?? '—'} GB${s.ram.speedMTs ? ` @ ${s.ram.speedMTs} MT/s` : ''}${s.ram.modules.length ? ` — ${s.ram.modules.join(', ')}` : ''}`);
+  L.push(...hardwareLines(r.system));
   for (const d of disks ?? []) {
     const v = judgeDisk(d);
     L.push(

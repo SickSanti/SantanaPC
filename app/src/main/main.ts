@@ -452,6 +452,7 @@ function start() {
   });
   ipcMain.on('open-external', (_e, target: unknown) => {
     if (target === 'pawnio') void shell.openExternal('https://pawnio.eu/');
+    if (target === 'windbg-store') void shell.openExternal('ms-windows-store://pdp/?productid=9PGJGD53TN86');
   });
 
   watchActivation(showAt);

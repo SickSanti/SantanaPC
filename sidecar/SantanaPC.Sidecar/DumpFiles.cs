@@ -1,6 +1,6 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
-using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace SantanaPC.Sidecar;
@@ -8,7 +8,7 @@ namespace SantanaPC.Sidecar;
 /// <summary>
 /// Zrzuty pamięci (wymaga administratora — foldery są chronione):
 ///  - poziom 1: lista plików + nagłówek PAGEDU64 (kod błędu i parametry, typ zrzutu, czas) — bez debuggera,
-///  - poziom 2: cdb.exe „!analyze -v” (WinDbg ze Sklepu albo Windows SDK) z symbolami Microsoftu.
+///  - poziom 2: cdb „!analyze -v” (alias cdbX64.exe paczki WinDbg albo cdb.exe z Windows SDK) z symbolami Microsoftu.
 /// </summary>
 public static class DumpFiles
 {
@@ -107,24 +107,15 @@ public static class DumpFiles
         return full.EndsWith(".dmp", StringComparison.OrdinalIgnoreCase) && Candidates().Any(c => string.Equals(Path.GetFullPath(c.Path), full, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Tylko prawdziwy cdb.exe z WinDbg (Sklep) albo Windows SDK — proces ma prawa administratora.</summary>
-    private static bool AllowedCdb(string path)
-    {
-        var full = Path.GetFullPath(path);
-        if (!full.EndsWith("\\cdb.exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) return false;
-        var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        var pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-        return full.StartsWith(Path.Combine(pf, "WindowsApps", "Microsoft.WinDbg_"), StringComparison.OrdinalIgnoreCase)
-               || full.StartsWith(Path.Combine(pf86, "Windows Kits"), StringComparison.OrdinalIgnoreCase)
-               || full.StartsWith(Path.Combine(pf, "Windows Kits"), StringComparison.OrdinalIgnoreCase);
-    }
-
-    public static async Task<DumpAnalysisDto> AnalyzeAsync(string dump, string cdb, string symbolCache, CancellationToken ct)
+    /// <param name="userSid">Konto zalogowanego użytkownika — tylko ono dostanie odczyt tymczasowej kopii zrzutu (tryb awaryjny).</param>
+    public static async Task<DumpAnalysisDto> AnalyzeAsync(string dump, string cdb, string symbolCache, string? userSid, CancellationToken ct)
     {
         if (!AllowedDump(dump)) return Fail(dump, "Niedozwolona ścieżka zrzutu.");
-        if (!AllowedCdb(cdb)) return Fail(dump, "Nie znaleziono cdb.exe (WinDbg).");
+        using var check = DebuggerPath.Validate(cdb);
+        if (check.Error != null) return Fail(dump, check.Error);
         try { Directory.CreateDirectory(symbolCache); } catch (Exception ex) { return Fail(dump, $"Folder symboli: {ex.Message}"); }
 
+        // Te same argumenty ma tryb awaryjny w Electronie (app/src/main/cdb-user.ts).
         var psi = new ProcessStartInfo(cdb)
         {
             UseShellExecute = false,
@@ -132,49 +123,51 @@ public static class DumpFiles
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8,
+            WorkingDirectory = symbolCache, // bez tego dziedziczy C:\WINDOWS\system32
         };
         psi.ArgumentList.Add("-z"); psi.ArgumentList.Add(dump);
         psi.ArgumentList.Add("-y"); psi.ArgumentList.Add($"srv*{symbolCache}*https://msdl.microsoft.com/download/symbols");
         psi.ArgumentList.Add("-c"); psi.ArgumentList.Add(".symopt+0x100; !analyze -v; q");
         psi.Environment["_NT_SYMBOL_PROXY"] = "";
 
-        using var p = Process.Start(psi);
-        if (p == null) return Fail(dump, "Nie udało się uruchomić cdb.exe.");
+        Process? p;
+        try { p = Process.Start(psi); }
+        catch (Win32Exception ex) { return Blocked(dump, symbolCache, userSid, check.IsAlias, ex); }
+        if (p == null) return Fail(dump, "Nie udało się uruchomić WinDbg.");
+        using var _ = p;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(6));
         var outTask = p.StandardOutput.ReadToEndAsync(timeout.Token);
         var errTask = p.StandardError.ReadToEndAsync(timeout.Token);
-        try { await p.WaitForExitAsync(timeout.Token); }
+        try
+        {
+            await p.WaitForExitAsync(timeout.Token);
+            return CdbOutput.Parse(dump, await outTask + "\n" + await errTask, p.ExitCode);
+        }
         catch (OperationCanceledException)
         {
             try { p.Kill(true); } catch { }
             return Fail(dump, "Analiza przekroczyła 6 minut (wolne pobieranie symboli?).");
         }
-        var text = await outTask + await errTask;
-
-        string? F(string key)
-        {
-            var m = Regex.Match(text, @"^" + Regex.Escape(key) + @":\s*(.+)$", RegexOptions.Multiline);
-            return m.Success ? m.Groups[1].Value.Trim() : null;
-        }
-        // Część z „!analyze -v” (bez wstępu cdb z listą modułów).
-        var idx = text.IndexOf("Bugcheck Analysis", StringComparison.OrdinalIgnoreCase);
-        var body = idx > 0 ? text[Math.Max(0, idx - 200)..] : text;
-        if (body.Length > 60_000) body = body[..60_000] + "\n…(ucięte)";
-
-        return new DumpAnalysisDto(
-            dump, true, null,
-            F("BUGCHECK_CODE") is { } bc ? "0x" + bc.PadLeft(8, '0').ToUpperInvariant() : null,
-            F("BUGCHECK_STR"),
-            F("MODULE_NAME"),
-            F("IMAGE_NAME"),
-            F("PROCESS_NAME"),
-            F("FAILURE_BUCKET_ID"),
-            F("SYMBOL_NAME"),
-            body);
     }
 
-    private static DumpAnalysisDto Fail(string dump, string error) =>
+    /// <summary>
+    /// Windows nie pozwolił uruchomić debuggera z procesu administratora (np. błąd 5 lub 1920, gdy UAC użył innego konta,
+    /// na którym paczka WinDbg nie jest zarejestrowana). Dla aliasu: kopia zrzutu, którą przeanalizuje Electron.
+    /// </summary>
+    private static DumpAnalysisDto Blocked(string dump, string symbolCache, string? userSid, bool alias, Win32Exception ex)
+    {
+        var why = $"Windows nie pozwolił uruchomić WinDbg jako administrator (błąd {ex.NativeErrorCode}: {ex.Message.TrimEnd('.')}).";
+        if (!alias || userSid == null) return Fail(dump, why);
+        try
+        {
+            var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(symbolCache)))!;
+            return Fail(dump, why) with { DumpCopy = DumpCopies.Create(dump, parent, userSid) };
+        }
+        catch (Exception e) { return Fail(dump, $"{why} Kopia zrzutu do analizy na koncie użytkownika też się nie udała: {e.Message}"); }
+    }
+
+    public static DumpAnalysisDto Fail(string dump, string error) =>
         new(dump, false, error, null, null, null, null, null, null, null, null);
 
     // ---------- ustawienia zrzutów ----------

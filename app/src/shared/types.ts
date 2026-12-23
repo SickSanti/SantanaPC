@@ -1,5 +1,5 @@
 import type { Disk, DumpAnalysis, HelloMessage, Mode, SnapshotMessage, TopProcesses } from './protocol';
-import type { CdbInfo, DiagReport, DumpsResult } from './diag';
+import type { CdbInfo, DiagReport, DumpsResult, InstallWinDbgResult } from './diag';
 import type { AppRule, CurvePoint, CurveProfile, FanProfile, FanRole, FanSource, FanState } from './fans';
 import type { HistoryPoint } from './metrics';
 import type { AuditReport } from './audit';
@@ -234,12 +234,14 @@ export interface SantanaApi {
   diagDumps(): Promise<DumpsResult>;
   diagCdb(): Promise<CdbInfo>;
   /** Instaluje WinDbg (winget, bez administratora); zwraca nowy stan cdb. */
-  diagInstallWinDbg(): Promise<{ ok: boolean; message: string; cdb: CdbInfo }>;
+  diagInstallWinDbg(): Promise<InstallWinDbgResult>;
   diagAnalyze(path: string): Promise<DumpAnalysis>;
   diagEnableDumps(): Promise<{ ok: boolean; message: string }>;
   /** Kopiuje raport do schowka; zwraca liczbę znaków. */
   diagCopyReport(): Promise<number>;
-  openExternal(target: 'pawnio'): void;
+  /** Kopiuje raport dla AI o jednym zrzucie; false = brak udanej analizy. */
+  diagCopyAiReport(path: string): Promise<boolean>;
+  openExternal(target: 'pawnio' | 'windbg-store'): void;
   restartSidecar(): void;
   appInfo(): Promise<AppInfo>;
   setAutostart(enabled: boolean): Promise<{ ok: boolean; message: string }>;

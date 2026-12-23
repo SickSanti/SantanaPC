@@ -70,7 +70,8 @@ Bez administratora lista jest pusta.
 
 ### Zrzuty pamięci (od v3, sidecar musi mieć administratora)
 - `{"cmd":"listDumps"}` → `{"type":"dumps","dumps":[…],"error":null}`. Źródła: `Minidump\*.dmp`, `MEMORY.DMP`, `LiveKernelReports\**`, `ProgramData\Microsoft\Windows\WER\Report{Queue,Archive}\Kernel_*\*.dmp`. Nagłówek PAGEDU64: kod 0x38, parametry 0x40–0x58, typ 0xF98, czas 0xFA8.
-- `{"cmd":"analyzeDump","path":…,"cdb":…,"symbols":…}` → `{"type":"dumpAnalysis","analysis":{…}}`. Sidecar uruchamia tylko cdb.exe z `WindowsApps\Microsoft.WinDbg_*` albo `Windows Kits` i tylko dla ścieżek z listy powyżej. Limit to 6 min.
+- `{"cmd":"analyzeDump","path":…,"cdb":…,"symbols":…,"sid":…}` → `{"type":"dumpAnalysis","analysis":{…}}`. Tylko dla ścieżek z listy powyżej. Limit to 6 min. Dozwolone debuggery (`DebuggerPath.cs`): `cdb.exe` z `Program Files*\Windows Kits` oraz alias `…\AppData\Local\Microsoft\WindowsApps\cdbX64.exe`, o ile naprawdę wskazuje na paczkę Microsoft.WinDbg. `ok=true` wymaga kodu wyjścia 0, sekcji „Bugcheck Analysis” i kodu, bucketu albo symbolu.
+- Tryb awaryjny (od v7): gdy Windows nie pozwala uruchomić aliasu jako administrator, `analysis.dumpCopy` zawiera ścieżkę kopii zrzutu czytelnej tylko dla konta `sid`. Electron uruchamia WinDbg sam i odsyła `{"cmd":"parseDump","path":…,"text":…,"exitCode":…}` (albo `"error"`). Sidecar usuwa kopię i odpowiada zwykłym `dumpAnalysis`.
 - `{"cmd":"enableSmallDumps"}` → `{"type":"actionResult",…}` (CrashDumpEnabled=3, gdy było 0).
 
 ### Wentylatory (od v4)
@@ -117,6 +118,7 @@ ReBAR: NVML `nvmlDeviceGetBAR1MemoryInfo` (256 MB = wyłączony). Bez administra
 - **4** (etap 4): wentylatory: `fans`, `calibration`, `fanEvent`, komendy `fan*`.
 - **5** (etap 6): `snapshot.top`, `Disk.key`, komenda `auditProbe` → `auditInfo`.
 - **6** (etap 7): `snapshot.running`, komendy `watch` i `listProcesses` → `processes`.
+- **7** (1.2.2): `parseDump`, `analyzeDump.sid`; w analizie `systemUptime`, `bugcheckP1–P4`, `imageVersion`, `stackText`, `dumpCopy`.
 
 ## Format `.santanapc` (od aplikacji 1.1.0, nie zmienia protokołu sidecara — dalej v6)
 Plik dla znajomego, który pomaga szukać przyczyny awarii. Gzip (poziom 9) z JSON-em w UTF-8, nazwa `santana-RRRR-MM-DD-GGmm.santanapc`.

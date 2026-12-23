@@ -7,7 +7,7 @@ import type { CdbInfo, DumpConfig, RawEvent, SystemInfo } from '../shared/diag';
   Zbieranie danych do diagnostyki — wszystko BEZ uprawnień administratora:
    - dziennik System i Application (wevtutil, XPath, 90 dni),
    - dane systemu i ustawienia zrzutów (jedno wywołanie PowerShell: CIM + rejestr),
-   - lokalizacja cdb.exe (WinDbg ze Sklepu albo Windows SDK).
+   - lokalizacja debuggera (cdb.exe z Windows SDK albo alias cdbX64.exe paczki WinDbg).
   Wnioski wyciąga shared/diagnose.ts.
 */
 
@@ -96,7 +96,6 @@ $gpu=@(Get-CimInstance Win32_VideoController | ForEach-Object { @{ name=$_.Name;
 $ram=@(Get-CimInstance Win32_PhysicalMemory | ForEach-Object { @{ maker=$_.Manufacturer; part=($_.PartNumber -as [string]).Trim(); gb=[math]::Round($_.Capacity/1GB); speed=$_.ConfiguredClockSpeed } })
 $cc=Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\CrashControl'
 $mm=Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management'
-$windbg=(Get-AppxPackage Microsoft.WinDbg | Select-Object -First 1).InstallLocation
 [pscustomobject]@{
   os = "$($ver.ProductName -replace 'Windows 10','Windows 11') $($ver.DisplayVersion) (build $($ver.CurrentBuild).$($ver.UBR))"
   build = [int]$ver.CurrentBuild
@@ -108,7 +107,6 @@ $windbg=(Get-AppxPackage Microsoft.WinDbg | Select-Object -First 1).InstallLocat
   ram = $ram
   crash = @{ enabled=$cc.CrashDumpEnabled; dir=$cc.MinidumpDir; autoReboot=$cc.AutoReboot }
   pagefile = (@($mm.PagingFiles) -join '; ')
-  windbg = $windbg
 } | ConvertTo-Json -Depth 4 -Compress
 `;
 
@@ -123,7 +121,6 @@ interface PsResult {
   ram: { maker: string; part: string; gb: number; speed: number }[] | { maker: string; part: string; gb: number; speed: number };
   crash: { enabled: number | null; dir: string | null; autoReboot: number | null };
   pagefile: string | null;
-  windbg: string | null;
 }
 
 // Pamięć podręczna na 5 min: po aktualizacji sterownika GPU migawka ma pokazać nową wersję bez restartu aplikacji.
@@ -189,18 +186,22 @@ export async function dumpConfig(): Promise<DumpConfig> {
   };
 }
 
-/** cdb.exe + folder symboli (na dysku z miejscem — na C: bywa ciasno). */
-export async function cdbInfo(userData: string, fresh = false): Promise<CdbInfo> {
-  if (fresh) psCache = null;
-  const p = await psInfo();
+/**
+ * Debugger + folder symboli (na dysku z miejscem — na C: bywa ciasno).
+ * Nigdy nie zwracamy ścieżki z Program Files\WindowsApps: Windows blokuje jej uruchomienie. Paczkę WinDbg uruchamia się przez alias.
+ */
+export function cdbInfo(userData: string): CdbInfo {
+  const local = process.env.LOCALAPPDATA;
   const candidates = [
-    p?.windbg ? path.join(p.windbg, 'amd64', 'cdb.exe') : null,
     'C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\cdb.exe',
     'C:\\Program Files\\Windows Kits\\10\\Debuggers\\x64\\cdb.exe',
+    local ? path.join(local, 'Microsoft', 'WindowsApps', 'cdbX64.exe') : null,
   ].filter((x): x is string => !!x);
   const cdb = candidates.find((c) => {
     try {
-      return fs.existsSync(c);
+      // lstat, nie existsSync: alias to specjalny punkt systemu plików i existsSync zwraca dla niego false.
+      fs.lstatSync(c);
+      return true;
     } catch {
       return false;
     }
