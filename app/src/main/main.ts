@@ -21,9 +21,10 @@ import { temperatureIcon, tierFor } from './tray-icon';
 import { Updater } from './updater';
 import { registerDrivers } from './drivers';
 import { registerPackage } from './package';
+import { sendActivation, targetFromArgv, watchActivation, type ToastTarget } from './activation';
 import { appUserModelId, cleanupDevShortcut, initToasts, toast } from './toast';
 import type { Metrics } from '../shared/metrics';
-import type { NavTarget, TrayTemp } from '../shared/types';
+import type { TrayTemp } from '../shared/types';
 
 /*
   SantanaPC — proces główny.
@@ -32,11 +33,15 @@ import type { NavTarget, TrayTemp } from '../shared/types';
 */
 
 if (!app.requestSingleInstanceLock()) {
+  // Działająca SantanaPC może być podniesiona i nie dostać `second-instance` — sygnał idzie też przez plik.
+  if (!process.argv.includes('--autostart')) sendActivation(targetFromArgv(process.argv) ?? 'show');
   app.quit();
 } else {
   // Drugie uruchomienie (np. dwuklik pliku .santanapc, gdy SantanaPC już działa) → paczka do podglądu albo pokaż okno.
   app.on('second-instance', (_e, argv) => {
-    if (!pkgApi?.openFromArgv(argv)) showWindow();
+    // Kliknięte powiadomienie (santanapc://) obsługuje watchActivation.
+    if (targetFromArgv(argv)) return;
+    if (!pkgApi?.openFromArgv(argv)) openByUser();
   });
   // Ten sam AUMID co appId w electron-builder (skrót NSIS w Menu Start). W `npm run dev` osobny, żeby skrót
   // Electron.lnk tworzony przez Electrona dla node_modules\electron nie przejmował powiadomień wersji zainstalowanej.
@@ -117,10 +122,18 @@ function showWindow() {
   win?.focus();
 }
 
-/** Kliknięcie powiadomienia: okno na wierzch i przejście do zakładki (także gdy okno dopiero się ładuje). */
-function showAt(target: NavTarget | null) {
+/** Użytkownik sam otwiera okno: jeśli czeka aktualizacja, od razu o niej mówimy. */
+function openByUser() {
   showWindow();
-  if (!target || !win) return;
+  updater?.promptIfPending();
+}
+
+/** Kliknięcie powiadomienia: okno na wierzch i przejście do zakładki (także gdy okno dopiero się ładuje). */
+function showAt(target: ToastTarget) {
+  if (target === 'show') return openByUser();
+  if (target === 'update') return void updater?.openFromToast();
+  showWindow();
+  if (!win) return;
   const w = win;
   const send = () => w.webContents.send('nav:go', target);
   if (w.webContents.isLoading()) w.webContents.once('did-finish-load', send);
@@ -132,7 +145,7 @@ const baseTrayIcon = () => nativeImage.createFromPath(iconPath()).resize({ width
 function buildTray() {
   tray = new Tray(baseTrayIcon());
   tray.setToolTip('SantanaPC');
-  tray.on('click', () => showWindow());
+  tray.on('click', () => openByUser());
   refreshTray();
 }
 
@@ -140,7 +153,7 @@ function refreshTray() {
   const s = getSettings();
   tray?.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Pokaż SantanaPC', click: () => showWindow() },
+      { label: 'Pokaż SantanaPC', click: () => openByUser() },
       { type: 'separator' },
       { label: 'Tryb Pełny (PawnIO)', type: 'radio', checked: s.mode === 'full', click: () => setMode('full') },
       { label: 'Tryb Anti-Cheat (awaryjny, bez sterownika)', type: 'radio', checked: s.mode === 'safe', click: () => setMode('safe') },
@@ -440,6 +453,11 @@ function start() {
   ipcMain.on('open-external', (_e, target: unknown) => {
     if (target === 'pawnio') void shell.openExternal('https://pawnio.eu/');
   });
+
+  watchActivation(showAt);
+  // Powiadomienie kliknięte w Centrum powiadomień, gdy SantanaPC nie działała.
+  const cold = targetFromArgv(process.argv);
+  if (cold) showAt(cold);
 
   void sidecar.start(s.mode, s.elevate, s.intervalMs);
 }

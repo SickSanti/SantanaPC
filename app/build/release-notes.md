@@ -1,3 +1,3 @@
-- Naprawione: kliknięcie powiadomienia SantanaPC otwierało czasem puste okno Electrona. Teraz otwiera SantanaPC na właściwej zakładce: SMART → dyski, błąd sprzętowy lub reset sterownika GPU → Stabilność, przegrzanie → Pulpit. W Ustawieniach jest przycisk „Wyślij powiadomienie testowe”.
-- Nowość: tryb zwykły (domyślny) i tryb zaawansowany. Tryb zwykły ma 5 pozycji w menu: Pulpit (stan komputera po ludzku i 4 duże karty), Zdrowie i problemy (awarie, stan dysków, eksport raportu), Wentylatory (4 gotowe profile), Konfiguracja i sterowniki (lista OK / Do sprawdzenia) oraz Ustawienia. Przełącznik „Tryb zaawansowany” przywraca pełne menu i wszystkie narzędzia.
-- Czytelniej: większe czcionki, jaśniejsze napisy, więcej miejsca w kartach. Baner o anti-cheacie zniknął z każdej zakładki. Tryb czujników i stan sterownika PawnIO są teraz w Ustawieniach → Czujniki.
+- Naprawione: gdy SantanaPC startowała razem z Windows, kliknięcie jej powiadomienia nic nie robiło. Teraz otwiera okno na właściwej zakładce, a powiadomienie o aktualizacji pokazuje pytanie o aktualizację.
+- Gdy czeka nowa wersja, SantanaPC mówi o niej od razu po otwarciu okna (raz na uruchomienie). „Pomiń tę wersję” nadal działa.
+- Ważne: w starszych wersjach klikanie powiadomień jeszcze nie działa, więc do tej wersji zaktualizuj się z menu ikony przy zegarze (prawy przycisk → „Aktualizuj do…”).

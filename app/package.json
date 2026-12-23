@@ -1,7 +1,7 @@
 {
   "name": "santanapc",
   "productName": "SantanaPC",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Monitoring, sterowanie wentylatorami i diagnostyka PC dla Windows 11.",
   "author": "SantanaPC",
   "private": true,

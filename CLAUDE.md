@@ -207,3 +207,9 @@ Po każdym etapie podaj użytkownikowi konkretne kroki testu.
 - **Czytelność**: jaśniejsze `--text-2`/`--text-3`, wszystkie rozmiary czcionek +1–2 px, menu 14 px, body 14 px. Baner „Wykryto anti-cheat” usunięty; w trybie zaawansowanym jest klikalna plakietka w pasku tytułu, a w Ustawieniach sekcja „Czujniki”.
 - **Tryb zwykły** (`settings.advanced` false, domyślnie): menu Pulpit / Zdrowie i problemy (`health`: wnioski Stabilności + dyski w wersji prostej + eksport) / Wentylatory (4 kafelki profili) / Konfiguracja i sterowniki (`setup`: Audyt + Sterowniki w wersji `simple`) / Ustawienia. Pulpit: `views/SimpleDashboard.tsx`. Pasek tytułu bez plakietek, bez stopki. Tryb zaawansowany = dawne pełne menu.
 - Podgląd UI bez zatrzymywania zainstalowanej wersji: `electron . --user-data-dir=<tmp> --remote-debugging-port=9333` z `settings.json` `{"mode":"safe","elevate":false,"welcomed":true}` (osobna blokada jednej instancji, bez administratora).
+
+## Klikanie powiadomień przy podniesionej aplikacji (2026-12-23, wydane jako 1.2.1)
+- Przyczyna: autostart uruchamia SantanaPC jako administrator, a kliknięcie powiadomienia (COM) z niepodniesionej powłoki do niej nie dociera (dziennik System: DCOM 10010). Dotyczy też 1.2.0.
+- `main/activation.ts`: powiadomienia otwierają `santanapc://open/<cel>`; drugi egzemplarz zapisuje cel z białej listy do `%APPDATA%\SantanaPC\activation\signal`, działający sprawdza plik co 0,4 s. Nie dodawać tam żadnych ścieżek ani parametrów (granica uprawnień).
+- Wersja przenośna zostaje przy COM. Otwarcie okna, gdy czeka aktualizacja, od razu o nią pyta (raz na wersję w sesji).
+- Do sprawdzenia po instalacji: kliknięcie przy aplikacji uruchomionej z Harmonogramu.

@@ -5,5 +5,6 @@
 !macro customUnInstall
   ${ifNot} ${isUpdated}
     nsExec::Exec 'schtasks.exe /Delete /TN "SantanaPC" /F'
+    DeleteRegKey HKCU "Software\Classes\santanapc"
   ${endIf}
 !macroend

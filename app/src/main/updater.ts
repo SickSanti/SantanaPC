@@ -27,6 +27,8 @@ export class Updater {
   private timer: NodeJS.Timeout | null = null;
   /** wersja, o której już powiadomiliśmy w tej sesji (bez powtórek co 6 h) */
   private announced: string | null = null;
+  /** wersja, o którą okno już zapytało w tej sesji */
+  private asked: string | null = null;
   private asking = false;
   private logFile: string;
 
@@ -99,11 +101,27 @@ export class Updater {
     return this.st;
   }
 
+  /** Kliknięte powiadomienie o aktualizacji (także z Centrum powiadomień po restarcie, gdy jeszcze nie sprawdzaliśmy). */
+  async openFromToast(): Promise<void> {
+    this.showWindow();
+    if (this.st.phase === 'available') await this.ask();
+    else await this.check(true);
+  }
+
+  /** Użytkownik sam otworzył okno, a aktualizacja czeka: pytamy raz na wersję w tej sesji. */
+  promptIfPending() {
+    const v = this.info?.version;
+    if (!v || this.st.phase !== 'available' || this.asked === v || getSettings().updates.skip === v) return;
+    void this.ask();
+  }
+
   /** Okno z pytaniem — zawsze na życzenie użytkownika albo po kliknięciu powiadomienia. */
   async ask(): Promise<void> {
     const info = this.info;
-    if (!info || this.asking) return;
+    if (!info) return;
+    if (this.asking) return this.showWindow();
     this.asking = true;
+    this.asked = info.version;
     try {
       this.showWindow();
       const w = this.win();
@@ -158,7 +176,7 @@ export class Updater {
       void this.ask();
       return;
     }
-    toast({ title: `SantanaPC ${version} jest dostępna`, body: 'Kliknij, żeby zobaczyć, co nowego, i zaktualizować.' }, null, () => void this.ask());
+    toast({ title: `SantanaPC ${version} jest dostępna`, body: 'Kliknij, żeby zobaczyć, co nowego, i zaktualizować.' }, 'update');
   }
 
   private async message(message: string, detail: string) {
