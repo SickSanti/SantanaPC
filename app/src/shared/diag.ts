@@ -47,6 +47,8 @@ export interface TimelineItem {
   count: number;
   code: string | null;
   device: string | null;
+  /** dysk albo partycja, których nie ma już w komputerze */
+  gone?: boolean;
 }
 
 export type CrashKind = 'bsod' | 'freeze' | 'power' | 'sleep';
@@ -64,7 +66,7 @@ export interface CrashItem {
   title: string;
   explanation: string;
   /** Zdarzenia w ciągu 30 min przed awarią. */
-  before: { gpu: number; disk: number; whea: number; livedump: number };
+  before: { gpu: number; disk: number; whea: number; livedump: number; /** ile z błędów dysku dotyczy dysku już odłączonego */ diskGone?: number };
   recorderIncidentId: string | null;
 }
 
@@ -106,6 +108,8 @@ export interface DayCell {
 export interface DiagReport {
   generatedAt: number;
   days: number;
+  /** „Wyczyść”: raport pomija wszystko sprzed tej chwili (null = cały okres) */
+  since?: number | null;
   system: SystemInfo;
   dumpConfig: DumpConfig;
   crashes: CrashItem[];

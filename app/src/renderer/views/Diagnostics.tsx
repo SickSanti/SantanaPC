@@ -52,6 +52,14 @@ export function Diagnostics({
   useEffect(() => {
     void scan();
   }, [scan]);
+  const clear = async (on: boolean) => {
+    setLoading(true);
+    try {
+      setReport(await window.santana.diagClear(on));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const copy = async () => {
     const n = await window.santana.diagCopyReport();
@@ -84,10 +92,23 @@ export function Diagnostics({
             <button className="btn btn-ghost" onClick={scan} disabled={loading}>
               {loading ? 'Analizuję dzienniki…' : 'Skanuj ponownie'}
             </button>
+            <button className="btn btn-ghost" onClick={() => clear(true)} disabled={!report || loading} title="Ukrywa dotychczasowe problemy i pokazuje tylko nowe. Dziennik Windows zostaje bez zmian.">
+              Wyczyść
+            </button>
           </>
         )}
         {report && <span className="num ml-auto text-[12px] text-[var(--text-3)]">ostatnie {report.days} dni · {dt(report.generatedAt)}</span>}
       </div>
+      {report?.since && (
+        <div className="panel flex flex-wrap items-center gap-3 px-4 py-2.5 text-[13px] text-[var(--text-2)]">
+          <span className="min-w-[240px] flex-1">Widać tylko problemy od {dt(report.since)}. Starsze są ukryte.</span>
+          {!src.readOnly && (
+            <button className="btn btn-ghost" onClick={() => clear(false)} disabled={loading}>
+              Pokaż całą historię
+            </button>
+          )}
+        </div>
+      )}
       {!src.readOnly && simple && (
         <div className="px-1 text-[13px] leading-relaxed text-[var(--text-2)]">
           Raport i paczka .santanapc są zanonimizowane (bez nazwy komputera, użytkownika i numerów seryjnych). Wyślij je komuś, kto pomoże znaleźć przyczynę awarii.
@@ -106,12 +127,17 @@ export function Diagnostics({
         <div className="panel px-5 py-6 text-[14px] text-[var(--text-2)]">Czytam dzienniki Windows z ostatnich 180 dni…</div>
       ) : (
         <>
-          <Findings findings={report.findings} simple={simple} />
+          {report.since && report.findings.length > 0 && report.findings.every((f) => f.level === 'info') && (
+            <div className="panel flex items-center gap-3 px-4 py-3 text-[14px]">
+              <span className="dot ok" /> Od wyczyszczenia nie pojawiły się nowe problemy.
+            </div>
+          )}
+          <Findings findings={report.findings} simple={simple} since={report.since ?? null} />
           {!simple && (
             <>
           <Calendar cells={report.perDay} />
           <Crashes report={report} onOpenIncident={onOpenIncident} />
-          <Dumps isAdmin={isAdmin || src.readOnly} advanced={advanced} report={report} onChanged={scan} />
+          <Dumps key={report.since ?? 0} isAdmin={isAdmin || src.readOnly} advanced={advanced} report={report} onChanged={scan} />
           <Timeline items={report.timeline} />
             </>
           )}
@@ -123,16 +149,16 @@ export function Diagnostics({
 
 // ---------- wnioski ----------
 
-function Findings({ findings, simple = false }: { findings: Finding[]; simple?: boolean }) {
+function Findings({ findings, simple = false, since }: { findings: Finding[]; simple?: boolean; since: number | null }) {
   if (!findings.length)
     return (
       <div className={`panel flex items-center gap-3 ${simple ? 'px-5 py-4 text-[15px]' : 'px-4 py-3 text-[14px]'}`}>
-        <span className="dot ok" /> {simple ? 'W ostatnich 180 dniach nie było awarii ani błędów sprzętowych.' : 'Nie znaleziono problemów ze stabilnością.'}
+        <span className="dot ok" /> {since ? 'Od wyczyszczenia nie pojawiły się nowe problemy.' : simple ? 'W ostatnich 180 dniach nie było awarii ani błędów sprzętowych.' : 'Nie znaleziono problemów ze stabilnością.'}
       </div>
     );
   return (
     <section className="flex flex-col gap-2">
-      <div className="label">{simple ? 'Awarie i błędy (ostatnie 180 dni)' : 'Najważniejsze wnioski'}</div>
+      <div className="label">{simple ? (since ? 'Awarie i błędy' : 'Awarie i błędy (ostatnie 180 dni)') : 'Najważniejsze wnioski'}</div>
       {findings.map((f, i) => (
         <motion.div
           key={f.id}
@@ -399,7 +425,8 @@ function Dumps({ isAdmin, advanced, report, onChanged }: { isAdmin: boolean; adv
         <div className="border-t border-[var(--line)] px-4 py-3 text-[13px] text-[var(--warn)]">{res.error}</div>
       ) : res.dumps.length === 0 ? (
         <div className="border-t border-[var(--line)] px-4 py-3 text-[13px] text-[var(--text-3)]">
-          Brak zrzutów pamięci. To dobra wiadomość — nie było niebieskich ekranów. Zawieszenia i nagłe wyłączenia nie zostawiają zrzutów.
+          {report.since ? 'Brak nowych zrzutów pamięci od wyczyszczenia. ' : 'Brak zrzutów pamięci. To dobra wiadomość — nie było niebieskich ekranów. '}
+          Zawieszenia i nagłe wyłączenia nie zostawiają zrzutów.
         </div>
       ) : (
         res.dumps.map((d) => {
@@ -556,6 +583,7 @@ function Timeline({ items }: { items: TimelineItem[] }) {
               <span className={`dot mt-[6px] ${dotCls(i.severity)}`} style={i.severity === 'info' ? { background: 'var(--series)', opacity: 0.6 } : undefined} />
               <div className="min-w-0 flex-1 text-[13px]">
                 <span className="text-[var(--text)]">{i.title}</span>
+                {i.gone && <span className="text-[var(--text-3)]"> · już odłączony</span>}
                 {i.count > 1 && <span className="num text-[var(--text-3)]"> · {i.count.toLocaleString('pl-PL')}× tego dnia</span>}
                 {i.code && <span className="num text-[var(--text-3)]"> · {i.code}</span>}
               </div>

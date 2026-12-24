@@ -1,2 +1,3 @@
-- „Kopiuj raport dla AI” zawiera więcej wskazówek: błędy i ostrzeżenia Windows z okolic zrzutu (±5 minut), inne kody błędów z ostatnich 7 dni, dokładny kod wyjątku (gdy jest) oraz monitory z rozdzielczością i odświeżaniem. Raport nadal jest zanonimizowany.
-- Naprawione: na nowszych kompilacjach Windows SantanaPC nie odczytywała wersji mikrokodu procesora, więc nie sprawdzała też znanej wady procesorów Intel 13. i 14. generacji. Teraz znów ostrzega przed starym mikrokodem.
+- Stabilność: nowy przycisk „Wyczyść” ukrywa dotychczasowe problemy i pokazuje tylko nowe. „Pokaż całą historię” to cofa. Dziennik Windows i pliki zrzutów zostają bez zmian.
+- Naprawione: po wyjęciu dysku z komputera SantanaPC nadal zgłaszała go jako uszkodzony. Teraz pokazuje tylko informację, że dysk jest odłączony.
+- Naprawione: po wyjęciu dysku jego stare błędy mogły zostać przypisane innemu, zdrowemu dyskowi. Teraz każdy błąd trafia do właściwego dysku.

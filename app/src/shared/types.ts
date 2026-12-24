@@ -74,6 +74,8 @@ export interface Settings {
   trayTemp: TrayTemp;
   /** Aktualizacje (od 1.0.2): auto = sprawdzaj co 6 h, skip = wersja pominięta przez użytkownika. */
   updates: UpdateSettings;
+  /** Stabilność → „Wyczyść”: pokazuj tylko zdarzenia od tej chwili (null = wszystkie). */
+  diagSince: number | null;
 }
 
 export interface UpdateSettings {
@@ -115,6 +117,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notify: { whea: true, tdr: true, throttle: true, smart: true, dnd: true },
   trayTemp: 'off',
   updates: { auto: true, skip: null },
+  diagSince: null,
 };
 
 export type SidecarPhase =
@@ -231,6 +234,8 @@ export interface SantanaApi {
   fansCancelCalibration(): void;
   fansIdentify(id: string): void;
   diagScan(days: number): Promise<DiagReport>;
+  /** true = pokazuj problemy dopiero od teraz, false = pokaż całą historię; zwraca nowy raport. */
+  diagClear(clear: boolean): Promise<DiagReport>;
   diagDumps(): Promise<DumpsResult>;
   diagCdb(): Promise<CdbInfo>;
   /** Instaluje WinDbg (winget, bez administratora); zwraca nowy stan cdb. */

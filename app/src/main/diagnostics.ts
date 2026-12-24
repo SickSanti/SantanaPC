@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { CdbInfo, DumpConfig, NearEvent, RawEvent, SystemInfo } from '../shared/diag';
+import type { DiskMapInput, DiskSeen } from '../shared/disk-map';
 
 /*
   Zbieranie danych do diagnostyki — wszystko BEZ uprawnień administratora:
@@ -72,6 +73,34 @@ export async function collectEvents(days: number): Promise<RawEvent[]> {
   ]);
   const appEvents = parseEventXml(app, 'Application').filter((e) => /LiveKernelEvent|BlueScreen/i.test(e.data.EventName ?? e.unnamed[2] ?? ''));
   return [...parseEventXml(sys, 'System'), ...appEvents].sort((a, b) => a.time - b.time);
+}
+
+/** Historia numerów dysków (Partition/Diagnostic 1006) + to, co jest podłączone teraz. Bez pamięci podręcznej: dysk mógł właśnie zniknąć. */
+export async function diskMap(): Promise<DiskMapInput> {
+  const [xml, ps] = await Promise.all([
+    run('wevtutil.exe', ['qe', 'Microsoft-Windows-Partition/Diagnostic', '/q:*[System[EventID=1006]]', '/f:xml']),
+    run(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        "$ErrorActionPreference='SilentlyContinue'; @{ disks=@(Get-CimInstance Win32_DiskDrive | ForEach-Object { @{ n=$_.Index; model=\"$($_.Model)\" } }); letters=@(Get-CimInstance Win32_LogicalDisk | ForEach-Object { $_.DeviceID }) } | ConvertTo-Json -Depth 3 -Compress",
+      ],
+      1 << 20,
+      30_000,
+    ),
+  ]);
+  const seen = parseEventXml(xml, 'System')
+    .map((e): DiskSeen => ({ n: Number(e.data.DiskNumber), time: e.time, model: (e.data.Model ?? '').trim(), serial: (e.data.SerialNumber ?? '').trim() }))
+    .filter((s) => Number.isInteger(s.n) && Number.isFinite(s.time) && s.model && s.model !== 'NULL')
+    .sort((a, b) => a.time - b.time);
+  try {
+    const p = JSON.parse(ps.trim()) as { disks: { n: number; model: string }[]; letters: string[] };
+    return { seen, connected: p.disks?.length ? p.disks : null, letters: p.letters?.length ? p.letters.map((l) => l.toUpperCase()) : null };
+  } catch {
+    return { seen, connected: null, letters: null };
+  }
 }
 
 /** Czas ostatniego zdarzenia (dowolnego) w dzienniku System przed podanym momentem. */

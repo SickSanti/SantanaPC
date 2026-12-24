@@ -53,6 +53,7 @@ const api: SantanaApi = {
   setTrayTemp: (v) => ipcRenderer.invoke('settings:set-tray-temp', v),
   onSettings: (cb) => on<Settings>('settings:changed', cb),
   diagScan: (days) => ipcRenderer.invoke('diag:scan', days),
+  diagClear: (clear) => ipcRenderer.invoke('diag:clear', clear),
   diagDumps: () => ipcRenderer.invoke('diag:dumps'),
   diagCdb: () => ipcRenderer.invoke('diag:cdb'),
   diagInstallWinDbg: () => ipcRenderer.invoke('diag:install-windbg'),

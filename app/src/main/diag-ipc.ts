@@ -7,8 +7,9 @@ import { buildReport, crashCandidates } from '../shared/diagnose';
 import type { Disk, DumpAnalysis, DumpFile } from '../shared/protocol';
 import { buildAiDumpReport, buildTextReport } from '../shared/report';
 import { runCdbAsUser } from './cdb-user';
-import { cdbInfo, collectEvents, dumpConfig, eventsNear, lastEventBefore, systemInfo } from './diagnostics';
+import { cdbInfo, collectEvents, diskMap, dumpConfig, eventsNear, lastEventBefore, systemInfo } from './diagnostics';
 import type { IncidentStore } from './incidents';
+import { getSettings, updateSettings } from './settings';
 import type { SidecarManager } from './sidecar';
 import { localSanitizer } from './local-identity';
 import { userSid } from './user-sid';
@@ -61,18 +62,35 @@ export function registerDiagnostics(opts: { userData: string; sidecar: SidecarMa
   let lastDumps: DumpFile[] = [];
   let scanning: Promise<DiagReport> | null = null;
 
-  async function scan(days: number): Promise<DiagReport> {
-    const [events, system, cfg] = await Promise.all([collectEvents(days), systemInfo(), dumpConfig()]);
-    const cands = crashCandidates(events);
+  async function build(days: number, since: number | null): Promise<DiagReport> {
+    const [events, system, cfg, map] = await Promise.all([collectEvents(days), systemInfo(), dumpConfig(), diskMap()]);
+    const cands = crashCandidates(events).filter((c) => !since || c.event.time >= since);
     const crashes = [];
     for (const c of cands) crashes.push({ candidate: c, lastAlive: await lastEventBefore(c.bootStart) });
-    lastReport = buildReport({ days, events, crashes, disks: opts.disks(), incidents: opts.incidents()?.list() ?? [], system, dumpConfig: cfg });
+    return buildReport({ days, since, events, crashes, disks: opts.disks(), incidents: opts.incidents()?.list() ?? [], system, dumpConfig: cfg, diskMap: map });
+  }
+  async function scan(days: number): Promise<DiagReport> {
+    lastReport = await build(days, getSettings().diagSince);
     return lastReport;
   }
+  /** Zrzuty sprzed „Wyczyść” też znikają z widoku (pliki zostają na dysku). */
+  const visible = (dumps: DumpFile[]) => {
+    const since = getSettings().diagSince;
+    return since ? dumps.filter((d) => (d.time ?? d.modified) >= since) : dumps;
+  };
 
   ipcMain.handle('diag:scan', async (_e, days: unknown) => {
     const d = typeof days === 'number' && days > 0 && days <= 365 ? days : 180;
     scanning ??= scan(d).finally(() => (scanning = null));
+    return scanning;
+  });
+
+  /** „Wyczyść” (true) albo „Pokaż całą historię” (false). Dziennik Windows zostaje nietknięty. */
+  ipcMain.handle('diag:clear', async (_e, clear: unknown): Promise<DiagReport> => {
+    updateSettings({ diagSince: clear === true ? Date.now() : null });
+    // Trwający skan liczył jeszcze według starej granicy.
+    await scanning?.catch(() => null);
+    scanning ??= scan(180).finally(() => (scanning = null));
     return scanning;
   });
 
@@ -85,11 +103,12 @@ export function registerDiagnostics(opts: { userData: string; sidecar: SidecarMa
     lastDumps = res.dumps;
     // Analizy tylko dla plików, które nadal istnieją i się nie zmieniły.
     const valid: Record<string, DumpAnalysis> = {};
-    for (const d of res.dumps) {
+    const dumps = visible(res.dumps);
+    for (const d of dumps) {
       const a = analyses[d.path];
       if (a && a.modified === d.modified && usable(a)) valid[d.path] = a;
     }
-    return { dumps: res.dumps, error: res.error, analyses: valid };
+    return { dumps, error: res.error, analyses: valid };
   }
   ipcMain.handle('diag:dumps', () => listDumps());
 
@@ -181,23 +200,17 @@ export function registerDiagnostics(opts: { userData: string; sidecar: SidecarMa
 
   ipcMain.handle('diag:copy-report', async () => {
     const report = lastReport ?? (await scan(180));
-    const text = buildTextReport(report, opts.disks(), lastDumps, analyses, localSanitizer((opts.disks() ?? []).map((d) => d.key ?? '')));
+    const text = buildTextReport(report, opts.disks(), visible(lastDumps), analyses, localSanitizer((opts.disks() ?? []).map((d) => d.key ?? '')));
     clipboard.writeText(text);
     return text.length;
   });
 
-  /** Skan dziennika dla innych modułów (migawki). Nie nadpisuje raportu pokazanego w zakładce Diagnostyka. */
+  /** scanQuiet: skan dla migawek. Nie nadpisuje raportu ze Stabilności i pomija „Wyczyść” (migawki porównują pełne okresy). */
   return {
     /** Raport pokazany w Stabilności (albo świeży skan 180 dni) — do paczki .santanapc. */
     report: async (): Promise<DiagReport> => lastReport ?? (await (scanning ??= scan(180).finally(() => (scanning = null)))),
     /** Zrzuty z analizami (wymaga administratora; inaczej wynik z błędem). */
     dumps: listDumps,
-    scanQuiet: async (days: number): Promise<DiagReport> => {
-      const [events, system, cfg] = await Promise.all([collectEvents(days), systemInfo(), dumpConfig()]);
-      const cands = crashCandidates(events);
-      const crashes = [];
-      for (const c of cands) crashes.push({ candidate: c, lastAlive: await lastEventBefore(c.bootStart) });
-      return buildReport({ days, events, crashes, disks: opts.disks(), incidents: opts.incidents()?.list() ?? [], system, dumpConfig: cfg });
-    },
+    scanQuiet: (days: number): Promise<DiagReport> => build(days, null),
   };
 }

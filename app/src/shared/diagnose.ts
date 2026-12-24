@@ -1,5 +1,6 @@
 import { bugcheckInfo } from './bugchecks';
 import type { CrashItem, CrashKind, DayCell, DiagCategory, DiagReport, DumpConfig, Finding, RawEvent, Sev, SystemInfo, TimelineItem } from './diag';
+import { DiskMap, type DiskMapInput } from './disk-map';
 import { judgeDisk } from './disks';
 import type { Disk } from './protocol';
 import type { IncidentSummary } from './types';
@@ -88,6 +89,7 @@ interface Classified {
   detail: string;
   code: string | null;
   device: string | null;
+  gone?: boolean;
   /** Klucz agregacji (zdarzenia masowe łączymy per dzień). */
   agg: string | null;
 }
@@ -103,7 +105,7 @@ export function diskName(n: number | null, disks: Disk[] | null): string {
   return d ? d.name : `dysk nr ${n}`;
 }
 
-function classify(e: RawEvent, disks: Disk[] | null): Classified | null {
+function classify(e: RawEvent, disks: Disk[] | null, map: DiskMap): Classified | null {
   const p = e.provider;
   if (e.log === 'Application') {
     const name = e.data.EventName ?? e.unnamed[2] ?? '';
@@ -133,8 +135,10 @@ function classify(e: RawEvent, disks: Disk[] | null): Classified | null {
   if (/WHEA-Logger/.test(p)) {
     const w = classifyWhea(e);
     if (w.kind === 'info') return { category: 'whea', severity: 'info', title: 'Informacja sprzętowa WHEA', detail: 'Zdarzenie informacyjne platformy — zwykle niegroźne.', code: null, device: null, agg: 'whea-info' };
-    if (w.kind === 'storage')
-      return { category: 'disk', severity: 'crit', title: `Błąd sprzętowy dysku${w.device ? `: ${w.device}` : ''}`, detail: 'Sterownik dysku zgłosił błąd sprzętowy do Windows (WHEA).', code: null, device: w.device, agg: null };
+    if (w.kind === 'storage') {
+      const d = w.device ? map.byName(w.device) : null;
+      return { category: 'disk', severity: 'crit', title: `Błąd sprzętowy dysku${d ? `: ${d.name}` : ''}`, detail: 'Sterownik dysku zgłosił błąd sprzętowy do Windows (WHEA).', code: null, device: d?.name ?? null, gone: d?.gone, agg: null };
+    }
     const label = { cpu: 'procesora', memory: 'pamięci RAM', pcie: 'magistrali PCIe', firmware: 'firmware', other: 'sprzętu' }[w.kind];
     const corrected = w.severity === 2;
     return {
@@ -149,20 +153,24 @@ function classify(e: RawEvent, disks: Disk[] | null): Classified | null {
   }
   if (p === 'disk') {
     const n = driveFrom(e.unnamed[0] ?? e.data.DeviceName);
-    const name = diskName(n, disks);
-    const map: Record<number, [Sev, string, string]> = {
+    const at = n === null ? null : map.at(n, e.time);
+    // Dziennik jest, ale nie zna tego numeru z tamtej chwili: nie zgadujemy, do którego dysku należy błąd.
+    const name = at?.name ?? (map.known && n !== null ? `dysk nr ${n}` : diskName(n, disks));
+    const kinds: Record<number, [Sev, string, string]> = {
       7: ['crit', 'Uszkodzony blok', 'Dysk nie zdołał odczytać lub zapisać fragmentu powierzchni.'],
       11: ['crit', 'Błąd kontrolera dysku', 'Kontroler zgłosił błąd komunikacji z dyskiem.'],
       51: ['warn', 'Błąd podczas stronicowania', 'Operacja na dysku nie powiodła się przy pierwszej próbie.'],
       153: ['warn', 'Operacja dysku ponowiona', 'Dysk nie odpowiedział na czas i Windows musiał ponowić operację.'],
     };
-    const [sev, t, d] = map[e.id] ?? ['warn', `Zdarzenie dysku ${e.id}`, ''];
-    return { category: 'disk', severity: sev, title: `${t}: ${name}`, detail: d, code: null, device: name, agg: `disk-${e.id}-${n}` };
+    const [sev, t, d] = kinds[e.id] ?? ['warn', `Zdarzenie dysku ${e.id}`, ''];
+    return { category: 'disk', severity: sev, title: `${t}: ${name}`, detail: d, code: null, device: name, gone: at?.gone, agg: `disk-${e.id}-${n}-${name}` };
   }
   if (/storahci|stornvme|iaStor/i.test(p))
     return { category: 'disk', severity: 'warn', title: 'Reset kontrolera dysku', detail: 'Dysk przestał odpowiadać i sterownik musiał zresetować połączenie. W tym czasie komputer może „przycinać się” lub zawiesić.', code: null, device: null, agg: `ctrl-${e.id}` };
-  if (/Ntfs/i.test(p) && e.id === 55)
-    return { category: 'disk', severity: 'crit', title: 'Uszkodzenie systemu plików', detail: `Windows wykrył uszkodzoną strukturę plików${e.unnamed[1] ? ` na ${e.unnamed[1]}` : e.data.DriveName ? ` na ${e.data.DriveName}` : ''}.`, code: null, device: e.data.DriveName ?? e.unnamed[1] ?? null, agg: null };
+  if (/Ntfs/i.test(p) && e.id === 55) {
+    const volume = e.data.DriveName ?? e.unnamed[1] ?? null;
+    return { category: 'disk', severity: 'crit', title: 'Uszkodzenie systemu plików', detail: `Windows wykrył uszkodzoną strukturę plików${volume ? ` na ${volume}` : ''}.`, code: null, device: volume, gone: map.volumeGone(volume), agg: null };
+  }
   if (p === 'Display' && e.id === 4101)
     return { category: 'gpu', severity: 'warn', title: 'Sterownik karty graficznej przestał odpowiadać', detail: 'Windows zresetował sterownik karty (ekran mógł mrugnąć lub zgasnąć).', code: null, device: null, agg: 'tdr-4101' };
   if (/nvlddmkm|amdkmdag|amdwddmg|igfx/i.test(p))
@@ -260,15 +268,21 @@ export function buildReport(input: {
   incidents: IncidentSummary[];
   system: SystemInfo;
   dumpConfig: DumpConfig;
+  diskMap: DiskMapInput;
+  /** pomiń wszystko sprzed tej chwili („Wyczyść”) */
+  since?: number | null;
 }): DiagReport {
-  const { events, disks } = input;
+  const { disks } = input;
+  const since = input.since ?? null;
+  const events = since ? input.events.filter((e) => e.time >= since) : input.events;
+  const map = new DiskMap(input.diskMap);
   const now = Date.now();
 
   // Oś czasu z agregacją zdarzeń masowych (dzień + klucz).
   const timeline: TimelineItem[] = [];
   const aggIndex = new Map<string, TimelineItem>();
   for (const e of events) {
-    const c = classify(e, disks);
+    const c = classify(e, disks, map);
     if (!c) continue;
     if (c.agg) {
       const key = `${dayKey(e.time)}|${c.agg}`;
@@ -278,24 +292,25 @@ export function buildReport(input: {
         ex.time = Math.max(ex.time, e.time);
         continue;
       }
-      const item: TimelineItem = { id: `${key}`, time: e.time, category: c.category, severity: c.severity, title: c.title, detail: c.detail, count: 1, code: c.code, device: c.device };
+      const item: TimelineItem = { id: `${key}`, time: e.time, category: c.category, severity: c.severity, title: c.title, detail: c.detail, count: 1, code: c.code, device: c.device, gone: c.gone };
       aggIndex.set(key, item);
       timeline.push(item);
     } else {
-      timeline.push({ id: `${e.provider}-${e.id}-${e.time}`, time: e.time, category: c.category, severity: c.severity, title: c.title, detail: c.detail, count: 1, code: c.code, device: c.device });
+      timeline.push({ id: `${e.provider}-${e.id}-${e.time}`, time: e.time, category: c.category, severity: c.severity, title: c.title, detail: c.detail, count: 1, code: c.code, device: c.device, gone: c.gone });
     }
   }
 
   // Awarie + co działo się 30 min wcześniej + powiązanie z czarną skrzynką.
-  const crashes: CrashItem[] = input.crashes.map(({ candidate, lastAlive }) => {
+  const crashes: CrashItem[] = input.crashes.filter((c) => !since || c.candidate.event.time >= since).map(({ candidate, lastAlive }) => {
     const base = describeCrash(candidate, lastAlive);
     const end = base.buttonAt ?? lastAlive ?? candidate.bootStart;
     const from = end - 30 * MIN;
-    const before = { gpu: 0, disk: 0, whea: 0, livedump: 0 };
+    const before = { gpu: 0, disk: 0, whea: 0, livedump: 0, diskGone: 0 };
     for (const t of timeline) {
       if (t.time < from || t.time > end + MIN) continue;
       if (t.category === 'gpu') before.gpu += t.count;
       if (t.category === 'disk') before.disk += t.count;
+      if (t.category === 'disk' && t.gone) before.diskGone += t.count;
       if (t.category === 'whea' && t.severity !== 'info') before.whea += t.count;
       if (t.category === 'livedump') before.livedump += t.count;
     }
@@ -338,11 +353,12 @@ export function buildReport(input: {
   return {
     generatedAt: now,
     days: input.days,
+    since,
     system: input.system,
     dumpConfig: input.dumpConfig,
     crashes: crashes.sort((a, b) => b.bootAt - a.bootAt),
     timeline,
-    findings: findings({ timeline, crashes, disks, system: input.system, dumpConfig: input.dumpConfig }),
+    findings: findings({ timeline, crashes, disks, map, system: input.system, dumpConfig: input.dumpConfig }),
     counts,
     perDay,
   };
@@ -350,7 +366,7 @@ export function buildReport(input: {
 
 // ---------- wnioski ----------
 
-function findings(x: { timeline: TimelineItem[]; crashes: CrashItem[]; disks: Disk[] | null; system: SystemInfo; dumpConfig: DumpConfig }): Finding[] {
+function findings(x: { timeline: TimelineItem[]; crashes: CrashItem[]; disks: Disk[] | null; map: DiskMap; system: SystemInfo; dumpConfig: DumpConfig }): Finding[] {
   const out: Finding[] = [];
   const { timeline, crashes, disks } = x;
   const sum = (pred: (t: TimelineItem) => boolean) => timeline.filter(pred).reduce((a, t) => a + t.count, 0);
@@ -359,7 +375,10 @@ function findings(x: { timeline: TimelineItem[]; crashes: CrashItem[]; disks: Di
 
   // 1. Dyski — po urządzeniu (zdarzenia + SMART).
   const diskDevices = new Set(timeline.filter((t) => t.category === 'disk' && t.device).map((t) => t.device!));
-  for (const d of disks ?? []) if (judgeDisk(d).health === 'bad') diskDevices.add(d.name);
+  for (const d of disks ?? []) {
+    const r = x.map.byName(d.name);
+    if (judgeDisk(d).health === 'bad' && !r.gone) diskDevices.add(r.name);
+  }
   for (const dev of diskDevices) {
     const match = (t: TimelineItem) => t.category === 'disk' && t.device === dev;
     const bad = sum((t) => match(t) && t.title.startsWith('Uszkodzony blok'));
@@ -370,6 +389,19 @@ function findings(x: { timeline: TimelineItem[]; crashes: CrashItem[]; disks: Di
     if (bad) parts.push(`${bad.toLocaleString('pl-PL')}× uszkodzony blok`);
     if (retried) parts.push(`${retried.toLocaleString('pl-PL')}× ponowiona operacja`);
     if (whea) parts.push(`${whea}× błąd sprzętowy zgłoszony do WHEA`);
+    const seen = sum(match);
+    if (parts.length && timeline.filter(match).every((t) => t.gone)) {
+      // Odłączony dysk nie jest już problemem — zostaje sama informacja, skąd wzięły się dawne błędy.
+      out.push({
+        id: `disk-${dev}`,
+        level: 'info',
+        part: 'disk',
+        title: `Dysk ${dev} jest odłączony`,
+        body: `Miał błędy (${parts.join(', ')}), ostatnio ${date(last(match))}. Nie ma go już w komputerze, więc nie wymaga działania.`,
+        actions: [],
+      });
+      continue;
+    }
     if (smart?.pending) parts.push(`${smart.pending} niestabilnych sektorów (SMART)`);
     if (smart?.reallocated) parts.push(`${smart.reallocated} przeniesionych sektorów (SMART)`);
     if (!parts.length) continue;
@@ -378,9 +410,9 @@ function findings(x: { timeline: TimelineItem[]; crashes: CrashItem[]; disks: Di
       id: `disk-${dev}`,
       level: severe ? 'crit' : 'warn',
       part: 'disk',
-      title: severe ? `Dysk ${smart?.name ?? dev} jest uszkodzony` : `Błędy dysku ${smart?.name ?? dev}`,
+      title: severe ? `${/^dysk/.test(dev) && !smart ? dev.replace('dysk', 'Dysk') : `Dysk ${smart?.name ?? dev}`} jest uszkodzony` : `Błędy dysku ${smart?.name ?? dev}`,
       body:
-        `W ciągu ostatnich ${diskDays(timeline, match)} dni: ${parts.join(', ')}. Ostatnio ${date(last(match))}. ` +
+        (seen ? `W ciągu ostatnich ${diskDays(timeline, match)} dni: ${parts.join(', ')}. Ostatnio ${date(last(match))}. ` : `Stan dysku: ${parts.join(', ')}. `) +
         'Uszkodzony dysk potrafi zawiesić cały komputer — Windows czeka na odpowiedź dysku nawet kilkadziesiąt sekund, a obraz i dźwięk stają.',
       actions: [
         'Skopiuj ważne pliki z tego dysku na inny nośnik.',
@@ -397,7 +429,8 @@ function findings(x: { timeline: TimelineItem[]; crashes: CrashItem[]; disks: Di
     const withDisk = freezes.filter((c) => c.before.disk > 0).length;
     const withGpu = freezes.filter((c) => c.before.gpu > 0 || c.before.livedump > 0).length;
     const hints: string[] = [];
-    if (withDisk) hints.push(`przed ${withDisk} z nich były błędy dysku`);
+    const diskGone = withDisk > 0 && freezes.every((c) => c.before.disk === (c.before.diskGone ?? 0));
+    if (withDisk) hints.push(`przed ${withDisk} z nich były błędy dysku${diskGone ? ' (już odłączonego)' : ''}`);
     if (withGpu) hints.push(`przed ${withGpu} — błędy karty graficznej`);
     out.push({
       id: 'freezes',
@@ -496,7 +529,8 @@ function findings(x: { timeline: TimelineItem[]; crashes: CrashItem[]; disks: Di
   }
 
   // 5. System plików.
-  const ntfs = sum((t) => t.title === 'Uszkodzenie systemu plików');
+  // Partycje, których już nie ma (np. z wyjętego dysku), pomijamy: nie da się ich naprawić.
+  const ntfs = sum((t) => t.title === 'Uszkodzenie systemu plików' && !t.gone);
   if (ntfs)
     out.push({
       id: 'ntfs',

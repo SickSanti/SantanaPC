@@ -221,3 +221,9 @@ Po każdym etapie podaj użytkownikowi konkretne kroki testu.
 - Rozszerzenie raportu (2026-12-23, wydane jako 1.2.3): inne kody z 7 dni, `ERROR_CODE`/`EXCEPTION_CODE` (tylko gdy są), monitory z `screen` Electrona, zdarzenia ±5 min (`eventsNear` w `main/diagnostics.ts`: osobne zapytanie `wevtutil` RenderedXml, limit 8 s, powtórzenia zwinięte jako ×N, najpierw źródła GPU/WHEA/zasilanie/dyski). Opisy zdarzeń anonimizować przed skróceniem.
 - Mikrokod (2026-12-23, wydane jako 1.2.3): w nowszych kompilacjach Windows rejestr `Update Revision` ma 4 bajty zamiast 8; odczyt obsługuje oba formaty.
 - Testy UI bez sprzętu: `SANTANA_SIDECAR` wskazujący atrapę. Nie uruchamiać drugiego prawdziwego sidecara obok zainstalowanej aplikacji: wspólny znacznik wentylatorów `fans-active`.
+
+## Stabilność: „Wyczyść” i odłączone dyski (2026-12-24, wydane jako 1.2.4)
+- Zdarzenia `disk` mają tylko numer (`Harddisk0`), a po wyjęciu dysku numery się przesuwają (błędy WD trafiały na konto Goodrama). `shared/disk-map.ts` ustala dysk z chwili zdarzenia z dziennika `Microsoft-Windows-Partition/Diagnostic` 1006 (bez administratora); numery seryjne tylko do porównań, nigdy do raportu.
+- Dysk, którego nie ma w `Win32_DiskDrive`, daje tylko informację „jest odłączony”; zdarzenia Ntfs 55 z nieistniejących liter są pomijane we wnioskach. Gdy listy dysków nie da się odczytać, nic nie jest uznawane za odłączone.
+- „Wyczyść” zapisuje `settings.diagSince` (IPC `diag:clear`), „Pokaż całą historię” to cofa. Dziennik Windows zostaje. Obejmuje też zrzuty, raport tekstowy i paczkę; migawki (`scanQuiet`) liczą zawsze pełny okres.
+- WD Blue HDD wyjęty przez użytkownika 2026-12-24.

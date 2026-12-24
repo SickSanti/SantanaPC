@@ -132,7 +132,7 @@ export function buildAiDumpReport(sys: SystemInfo, d: DumpFile, a: DumpAnalysis,
 export function buildTextReport(r: DiagReport, disks: Disk[] | null, dumps: DumpFile[], analyses: Record<string, DumpAnalysis>, san?: Sanitizer): string {
   const L: string[] = [];
   L.push(`# Raport stabilności — SantanaPC`);
-  L.push(`Wygenerowano: ${dt(r.generatedAt)} · okres: ostatnie ${r.days} dni`);
+  L.push(`Wygenerowano: ${dt(r.generatedAt)} · okres: ostatnie ${r.days} dni${r.since ? `, tylko zdarzenia od ${dt(r.since)} (starsze wyczyszczone przez użytkownika)` : ''}`);
   L.push('');
   L.push('## Sprzęt');
   L.push(...hardwareLines(r.system));
