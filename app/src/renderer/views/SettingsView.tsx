@@ -10,7 +10,7 @@ import { MODES } from '../components/TitleBar';
 const KINDS: { k: NotifyKind; title: string; hint: string }[] = [
   { k: 'whea', title: 'Błędy sprzętowe (WHEA)', hint: 'Procesor, pamięć, PCIe albo kontroler dysku zgłosiły błąd.' },
   { k: 'tdr', title: 'Reset sterownika karty graficznej (TDR)', hint: 'Sterownik GPU przestał odpowiadać i Windows go zrestartował.' },
-  { k: 'throttle', title: 'Długotrwałe dławienie', hint: 'Procesor lub karta zwalnia przez temperaturę albo zasilanie dłużej niż 15 s.' },
+  { k: 'throttle', title: 'Długotrwałe dławienie', hint: 'Procesor lub karta zwalnia przez temperaturę albo zasilanie przez większość z 30 s. Krótkie skoki się nie liczą.' },
   { k: 'smart', title: 'Wzrost błędów SMART', hint: 'Przybyło uszkodzonych sektorów albo błędów nośnika na dysku.' },
 ];
 

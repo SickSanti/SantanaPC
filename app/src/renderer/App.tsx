@@ -244,7 +244,7 @@ export function App() {
   const hardware = useMemo(() => (snap ? sortHardware(snap.hardware).filter((h) => h.sensors.length > 0) : []), [snap]);
   const grown = new Set(smart.filter((h) => h.increases.some((i) => !i.acked)).map((h) => h.key));
   const badDisks = (disks ?? []).filter((d) => judgeDisk(d).health === 'bad' || (d.key && grown.has(d.key))).length;
-  const activeAlerts = alerts.filter((a) => a.active).length;
+  const activeAlerts = alerts.filter((a) => a.active && a.level !== 'info').length;
   const pvGrown = new Set((preview?.pkg.disks.smart ?? []).filter((h) => h.increases.some((i) => !i.acked)).map((h) => h.key));
   const pvBadDisks = (preview?.pkg.disks.disks ?? []).filter((d) => judgeDisk(d).health === 'bad' || (d.key && pvGrown.has(d.key))).length;
   const badgeFor = (id: View) =>

@@ -1,3 +1,3 @@
-- Stabilność: nowy przycisk „Wyczyść” ukrywa dotychczasowe problemy i pokazuje tylko nowe. „Pokaż całą historię” to cofa. Dziennik Windows i pliki zrzutów zostają bez zmian.
-- Naprawione: po wyjęciu dysku z komputera SantanaPC nadal zgłaszała go jako uszkodzony. Teraz pokazuje tylko informację, że dysk jest odłączony.
-- Naprawione: po wyjęciu dysku jego stare błędy mogły zostać przypisane innemu, zdrowemu dyskowi. Teraz każdy błąd trafia do właściwego dysku.
+- Powiadomienia o przegrzewaniu nie reagują już na sekundowe skoki temperatury. Przychodzą dopiero, gdy procesor lub karta graficzna zwalnia przez większość z ostatnich 30 sekund, i nie częściej niż co 10 minut.
+- Powiadomienie o temperaturze procesora podaje średnią i najwyższą wartość z 30 sekund zamiast jednego odczytu.
+- Pulpit: krótkie skoki temperatury procesora są pokazywane jako zwykła informacja, a nie czerwone ostrzeżenie.

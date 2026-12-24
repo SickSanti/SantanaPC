@@ -203,14 +203,14 @@ function Alerts({ alerts }: { alerts: ActiveAlert[] }) {
             animate={{ opacity: a.active ? 1 : 0.55, y: 0 }}
             exit={{ opacity: 0, height: 0 }}
             className="panel flex items-start gap-3 px-4 py-2.5"
-            style={{ borderColor: a.level === 'crit' ? 'rgb(255 59 79 / 0.4)' : 'rgb(245 182 74 / 0.35)' }}
+            style={{ borderColor: a.level === 'crit' ? 'rgb(255 59 79 / 0.4)' : a.level === 'warn' ? 'rgb(245 182 74 / 0.35)' : undefined }}
           >
             <span className={`dot mt-1.5 ${a.level === 'info' ? '' : a.level} ${a.active ? 'live' : ''}`} />
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline gap-2">
                 <span className="text-[14px] font-medium">{a.title}</span>
                 <span className="num text-[12px] text-[var(--text-3)]">
-                  {a.level === 'crit' ? 'krytyczne' : 'ostrzeżenie'} · {a.active ? `od ${ago(a.since)}` : `ustąpiło ${ago(a.lastSeen)} temu`}
+                  {a.level === 'crit' ? 'krytyczne' : a.level === 'warn' ? 'ostrzeżenie' : 'informacja'} · {a.active ? `od ${ago(a.since)}` : `ustąpiło ${ago(a.lastSeen)} temu`}
                 </span>
               </div>
               <div className="pt-0.5 text-[13px] leading-relaxed text-[var(--text-2)]">{a.detail}</div>

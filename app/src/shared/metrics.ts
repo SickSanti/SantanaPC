@@ -140,12 +140,15 @@ export type HistoryKey = (typeof HISTORY_KEYS)[number];
 export interface HistoryPoint {
   t: number;
   v: (number | null)[];
+  /** najmniejszy dystans rdzenia do TjMax (do oceny, czy przegrzanie się utrzymuje) */
+  tj?: number | null;
 }
 
 export function toHistoryPoint(m: Metrics): HistoryPoint {
   return {
     t: m.t,
     v: [m.cpu.temp, m.cpu.load, m.cpu.power, m.cpu.clock, m.gpu.temp, m.gpu.load, m.gpu.power, m.ram.load, m.net.down, m.net.up],
+    tj: m.cpu.tjDistance,
   };
 }
 

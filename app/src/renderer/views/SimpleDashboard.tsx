@@ -43,9 +43,11 @@ export function SimpleDashboard({
   const problems: { level: 'warn' | 'crit'; text: string }[] = [];
   const badCount = diskRows.filter((d) => d.bad).length;
   if (badCount) problems.push({ level: 'crit', text: badCount === 1 ? '1 uszkodzony dysk — zrób kopię ważnych plików' : `${badCount} uszkodzone dyski — zrób kopię ważnych plików` });
-  const cpuTone = tempTone(cpu.temp, 88, 95);
+  // Procesor oceniamy po tym, co się utrzymuje, a nie po jednym odczycie: sekundowe skoki do 95–100 °C są normalne.
+  const cpuAlert = (id: string) => alerts.some((a) => a.id === id && a.active);
+  const cpuTone: Tone = cpu.temp === null ? 'off' : cpuAlert('cpu-thermal') ? 'crit' : cpuAlert('cpu-hot') ? 'warn' : 'ok';
+  const cpuStatus = cpuTone === 'ok' && cpu.temp! >= 88 ? 'Chwilowy skok' : TONE_TEXT[cpuTone];
   const gpuTone = tempTone(gpu.temp, 84, 90);
-  if (cpuTone === 'crit' || cpuTone === 'warn') problems.push({ level: cpuTone, text: `Procesor jest gorący (${cpu.temp?.toFixed(0)} °C)` });
   if (gpuTone === 'crit' || gpuTone === 'warn') problems.push({ level: gpuTone, text: `Karta graficzna jest gorąca (${gpu.temp?.toFixed(0)} °C)` });
   for (const a of alerts.filter((x) => x.active && x.level !== 'info')) problems.push({ level: a.level === 'crit' ? 'crit' : 'warn', text: a.title });
   const caution = diskRows.filter((d) => d.caution && !d.bad).length;
@@ -93,7 +95,7 @@ export function SimpleDashboard({
           sub={cpu.name}
           big={cpu.temp !== null ? `${cpu.temp.toFixed(0)}°C` : cpu.load !== null ? `${cpu.load.toFixed(0)}%` : '—'}
           bigTone={cpu.temp !== null ? cpuTone : 'ok'}
-          status={cpu.temp !== null ? TONE_TEXT[cpuTone] : null}
+          status={cpu.temp !== null ? cpuStatus : null}
           rows={[
             ['Użycie', cpu.load === null ? '—' : `${cpu.load.toFixed(0)}%`],
             ...(cpu.temp === null ? ([['Temperatura', mode === 'safe' ? 'niedostępna w trybie Anti-Cheat' : '—']] as [string, string][]) : []),

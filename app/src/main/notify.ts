@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { detectAlerts } from '../shared/throttle';
+import { SustainTracker } from '../shared/sustain';
 import type { Metrics } from '../shared/metrics';
 import type { TopProcesses } from '../shared/protocol';
 import type { NotifyEntry, NotifyKind, NavTarget } from '../shared/types';
@@ -12,7 +12,7 @@ import { getSettings } from './settings';
 /*
   Proaktywne powiadomienia (Windows Toast) o nowych zdarzeniach:
    - WHEA (błąd sprzętowy) i cichy reset sterownika GPU (TDR) — dziennik System co 60 s (wevtutil, bez administratora),
-   - długotrwałe dławienie (≥ 15 s bez przerwy) — z próbek czujników,
+   - długotrwałe dławienie (≥ 80% próbek z ostatnich 30 s, shared/sustain.ts) — z próbek czujników,
    - wzrost liczników uszkodzeń SMART — z historii SMART.
   Każde zdarzenie trafia do dziennika w aplikacji (notifications.json, najwyżej 200 wpisów).
   Baner pokazujemy tylko, gdy kategoria jest włączona i — przy „Nie przeszkadzaj” — nie działa aplikacja pełnoekranowa.
@@ -20,9 +20,8 @@ import { getSettings } from './settings';
 
 const MAX_LOG = 200;
 const POLL_MS = 60_000;
-const THROTTLE_MIN_MS = 15_000;
-const THROTTLE_GAP_MS = 3_000;
-const THROTTLE_REARM_MS = 60_000;
+/** najkrótszy odstęp między powiadomieniami o dławieniu tej samej części */
+const THROTTLE_REPEAT_MS = 10 * 60_000;
 const THROTTLE_IDS = new Set(['cpu-thermal', 'cpu-limit', 'cpu-underclock', 'gpu-hw-thermal', 'gpu-sw-thermal', 'gpu-power-brake', 'gpu-hw-slowdown']);
 
 /** Kliknięcie powiadomienia otwiera zakładkę, której dotyczy. */
@@ -70,10 +69,9 @@ export class Notifier {
   private log: NotifyEntry[] = [];
   private since = Date.now();
   private timer: NodeJS.Timeout | null = null;
-  private throttleSince: number | null = null;
-  private throttleLast = 0;
-  private throttleNotified = false;
-  private throttleTitle = '';
+  private readonly sustain = new SustainTracker();
+  /** część (cpu/gpu) → czas ostatniego powiadomienia i czy tamto dławienie nadal trwa */
+  private readonly throttled = new Map<string, { at: number; active: boolean }>();
   /** ostatnia lista top procesów (sidecar wysyła ją co ~4 s) — do wskazania winowajcy dławienia */
   private lastTop: TopProcesses | null = null;
 
@@ -140,24 +138,17 @@ export class Notifier {
     return `${main.name} (${parts.filter(Boolean).join(', ')})`;
   }
 
-  /** Wywoływane przy każdej próbce: dławienie trwające ≥ 15 s (krótkie przerwy do 3 s się nie liczą). */
+  /** Wywoływane przy każdej próbce. Jedno powiadomienie na jedno dławienie i nie częściej niż co 10 min na część; krótkie skoki się nie liczą. */
   onMetrics(m: Metrics) {
     const now = m.t || Date.now();
-    const hit = detectAlerts(m).find((a) => THROTTLE_IDS.has(a.id));
-    if (hit) {
-      if (this.throttleSince === null || now - this.throttleLast > THROTTLE_GAP_MS) this.throttleSince = now;
-      this.throttleLast = now;
-      this.throttleTitle = hit.title;
-      if (!this.throttleNotified && now - this.throttleSince >= THROTTLE_MIN_MS) {
-        this.throttleNotified = true;
-        const secs = Math.round((now - this.throttleSince) / 1000);
-        const who = this.culprit(hit.part);
-        this.post('throttle', hit.title, `Trwa już ${secs} s. ${hit.detail}`, who);
-      }
-    } else if (this.throttleNotified && now - this.throttleLast > THROTTLE_REARM_MS) {
-      // Po minucie spokoju kolejne dławienie znowu da powiadomienie.
-      this.throttleNotified = false;
-      this.throttleSince = null;
+    this.sustain.add(m);
+    const hits = this.sustain.sustained().filter((a) => THROTTLE_IDS.has(a.id));
+    for (const [part, st] of this.throttled) if (!hits.some((a) => a.part === part)) st.active = false;
+    for (const a of hits) {
+      const prev = this.throttled.get(a.part);
+      if (prev && (prev.active || now - prev.at < THROTTLE_REPEAT_MS)) continue;
+      this.throttled.set(a.part, { at: now, active: true });
+      this.post('throttle', a.title, a.id === 'cpu-thermal' ? a.detail : `Utrzymuje się od około 30 s. ${a.detail}`, this.culprit(a.part));
     }
   }
 

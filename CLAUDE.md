@@ -125,7 +125,7 @@ Dwa tryby czujników:
   - jedyna akcja to „Włącz małe zrzuty” po potwierdzeniu (istniejące `enableSmallDumps`).
 - **Powiadomienia** (`main/notify.ts`):
   - WHEA i TDR (Display 4101, nvlddmkm 153, amdkmdag 4101): `wevtutil` co 60 s, tylko zdarzenia po starcie aplikacji;
-  - dławienie ≥ 15 s (przerwy do 3 s nie przerywają; ponownie po 60 s spokoju);
+  - dławienie: ≥ 80% próbek z ostatnich 30 s (`shared/sustain.ts`, od 1.2.5; wcześniej skok co 3 s liczył się jako ciągłe), nie częściej niż co 10 min na część;
   - wzrost SMART;
   - ustawienia `settings.notify` (whea/tdr/throttle/smart/dnd);
   - „Nie przeszkadzaj” korzysta z `SHQueryUserNotificationState` (koffi), stany 2/3/4 oznaczają pełny ekran;
@@ -227,3 +227,8 @@ Po każdym etapie podaj użytkownikowi konkretne kroki testu.
 - Dysk, którego nie ma w `Win32_DiskDrive`, daje tylko informację „jest odłączony”; zdarzenia Ntfs 55 z nieistniejących liter są pomijane we wnioskach. Gdy listy dysków nie da się odczytać, nic nie jest uznawane za odłączone.
 - „Wyczyść” zapisuje `settings.diagSince` (IPC `diag:clear`), „Pokaż całą historię” to cofa. Dziennik Windows zostaje. Obejmuje też zrzuty, raport tekstowy i paczkę; migawki (`scanQuiet`) liczą zawsze pełny okres.
 - WD Blue HDD wyjęty przez użytkownika 2026-12-24.
+
+## Temperatura procesora: skoki a dławienie (2026-12-24, wydane jako 1.2.5)
+- `SustainTracker` (`shared/sustain.ts`) jest wspólny dla powiadomień i Pulpitu: start przy ≥ 80% gorących próbek z 30 s, koniec poniżej 50%, przerwa > 10 s zeruje okno. `cpu-thermal` zalicza też `cpu-hot`.
+- Pulpit: alerty CPU tylko z trackera, krótkie skoki jako `cpu-spike` (informacja, bez licznika w menu). Po otwarciu okna tracker jest uzupełniany z historii (`HistoryPoint.tj`).
+- Alarm termiczny sidecara (wentylatory 100%) bez zmian.
