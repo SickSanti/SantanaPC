@@ -1,3 +1,7 @@
-- Powiadomienia o przegrzewaniu nie reagują już na sekundowe skoki temperatury. Przychodzą dopiero, gdy procesor lub karta graficzna zwalnia przez większość z ostatnich 30 sekund, i nie częściej niż co 10 minut.
-- Powiadomienie o temperaturze procesora podaje średnią i najwyższą wartość z 30 sekund zamiast jednego odczytu.
-- Pulpit: krótkie skoki temperatury procesora są pokazywane jako zwykła informacja, a nie czerwone ostrzeżenie.
+- Nowa zakładka **Podświetlenie**: sterowanie światłami RGB w obudowie zamiast SignalRGB. Domyślnie jest wyłączona i wtedy SantanaPC w ogóle nie dotyka świateł.
+- Obsługuje kontroler RGB płyt ASRock (Polychrome USB): wszystkie złącza naraz, efekty płynne (tęcza, fala, oddychanie, skaner, kolor od temperatury procesora lub karty) i sprzętowe.
+- Tryb „Synchronicznie”: każdy element pokazuje te same kolory w tym samym momencie. Albo „Jeden pasek”: efekt przechodzi z elementu na element.
+- „Zapisz w płycie”: efekt zostaje w kontrolerze i świeci bez żadnego programu, także po restarcie.
+- Pamięć RAM Corsair Vengeance RGB DDR5 (opcja, wymaga pełnego trybu czujników): synchronizacja z resztą świateł albo stały kolor zapisany w modułach.
+- Podgląd na żywo wnętrza komputera, test liczby diod na każdym złączu, gaszenie świateł przy uśpieniu i blokadzie ekranu.
+- Zakładka nie włącza się, gdy działa SignalRGB, OpenRGB, iCUE, MSI Center lub inny program do RGB, i sama się wstrzymuje, gdy taki program wystartuje.

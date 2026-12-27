@@ -19,7 +19,7 @@ Dwa tryby czujników:
 - Ustawienia: `%APPDATA%\SantanaPC\settings.json`.
 
 ## Środowisko użytkownika
-- Windows 11 Insider 26H2 build 26300. i5-14600K, ASRock B760 Pro RS (SuperIO Nuvoton NCT6796D-R, 7 kanałów wentylatorów), RTX 4070 SUPER, 2× Corsair DDR5-6000 16 GB, NVMe ADATA SX8200 Pro + Goodram PX700, HDD WD Blue. Brak AIO na USB (VID_26CE to tylko RGB ASRock Polychrome).
+- Windows 11 Insider 26H2 build 26300. i5-14600K, ASRock B760 Pro RS (SuperIO Nuvoton NCT6796D-R, 7 kanałów wentylatorów), RTX 4070 SUPER, 2× Corsair DDR5-6000 16 GB, NVMe ADATA SX8200 Pro + Goodram PX700, HDD WD Blue (wyjęty 24.12). Od grudnia 2026 chłodzenie MSI MPG CoreLiquid P13 360 (wentylatory chłodnicy na złączu `control/1`, pompa na `control/6` — w `fans.json` u użytkownika rola „pump”, kalibracje do powtórzenia). Ekranik AIO to monitor (Wallpaper Engine), nie USB-sterowanie. VID_26CE to kontroler RGB ASRock Polychrome (zakładka Podświetlenie).
 - Riot Vanguard (`vgk`) działa stale. EAC jest zainstalowany. PawnIO 2.2.0 jest zainstalowany. Działają też HWiNFO i FanControl (uwaga na konflikty przy sterowaniu wentylatorami w etapie 4).
 - **Na C: jest bardzo mało miejsca.** Wszystko trzymaj na D:.
 - .NET 10 SDK: `D:\dotnet` (nie w PATH). Paczki NuGet: `D:\nuget-packages`. Git: `D:\Program Files\Git\cmd\git.exe` (nie w PATH).
@@ -232,3 +232,12 @@ Po każdym etapie podaj użytkownikowi konkretne kroki testu.
 - `SustainTracker` (`shared/sustain.ts`) jest wspólny dla powiadomień i Pulpitu: start przy ≥ 80% gorących próbek z 30 s, koniec poniżej 50%, przerwa > 10 s zeruje okno. `cpu-thermal` zalicza też `cpu-hot`.
 - Pulpit: alerty CPU tylko z trackera, krótkie skoki jako `cpu-spike` (informacja, bez licznika w menu). Po otwarciu okna tracker jest uzupełniany z historii (`HistoryPoint.tj`).
 - Alarm termiczny sidecara (wentylatory 100%) bez zmian.
+
+## Podświetlenie RGB (2026-12-27, wydane jako 1.3.0, protokół v9)
+- Zakładka „Podświetlenie” (`renderer/views/Rgb.tsx`, `RgbExtra.tsx`, `RgbRig.tsx`, style `.rgbx-*` w `styles.css`), logika okna `main/rgb.ts` (`RgbManager`), wspólne `shared/rgb.ts` (typy, `sanitizeRgbConfig`, `renderPreview` = ta sama matematyka co `RgbEffects.cs`). Ustawienia `settings.rgb` (`enabled` domyślnie false = żadnej komendy rgb*).
+- Sidecar `Rgb/`: `PolychromeDevice.cs` (HID 26CE:01A2, HidSharp; `Guard` = biała lista: 0x10/0x11/0x12/0x14, nigdy 0x15/0xA4; 0x12 tylko z `rgbSave`), `RgbController.cs` (jeden wątek, ≤ 30 kl./s, zapisy stref sprzętowych z opóźnieniem ≥ 500 ms, migawka/przywracanie), `RgbEffects.cs`, `RgbLayout.cs` (tablica gniazd ramki), `CorsairDram.cs` (RAM).
+- **Fakty sprzętowe (B760 Pro RS, sprawdzone):** odpowiedź kontrolera NIE powtarza komendy: [1]=0x00, [4] = numer tablicy/strefy, dane od [5]. Maska stref 0x4F (0,1,2,3,6), liczby diod 1,1,80,80,1E,1E,5,80, RGSwap 0xCF → kolory sprzętowe R,G,B. Ramki per-LED działają; czekanie na odpowiedź każdego z 16 pakietów dawało ~10 kl./s, więc ramki idą bez czekania (Drain przed pakietem). SignalRGB zostawia strefy w trybie 0xE3 → bez niego ciemno.
+- **RAM Corsair Vengeance RGB DDR5 (CMH):** SMBus i801 przez moduł PawnIO z LHM (`RAMSPDToolkit DriverManager.Driver` → `ioctl_smbus_xfer`, bloki pakowane ręcznie), adresy tylko 0x19/0x1B po identyfikacji 0x43=0x1B, 0x44=0x04, mutex `Global\Access_SMBUS.HTP.Method` + `HardwareService.Sync`. Rejestr 0x30 nie odpowiada (NACK) → stałe opóźnienie. Stały kolor = efekt 0x10 (0x82←1) **i** tablica kolorów 10×(R,G,B,FF) (0x82←2), oba po zgodności CRC-8 z 0x42; bez tablicy świeci na biało. Tylko w trybie pełnym, osobny przełącznik.
+- Narzędzia: `--diag-rgb` (odczyt), `--diag-rgb-walk <strefa> <n>`, `--diag-ram` (odczyt), `--diag-ram-save #rrggbb`. Konflikty RGB dopisane do jedynej listy `watch` w `FanManager.sendWatch`.
+- U użytkownika: chłodzenie CPU (3 wentylatory) + wentylator obudowy = ARGB 2; ARGB 1 nic nie świeci; zapisane w płycie i RAM na stałe `#20A0FF`. Liczba diod ARGB 2 do ustawienia w zakładce.
+- Test UI bez zainstalowanej wersji: profil `D:\SantanaPC-cache\rgb-test-profile` (`electron . --user-data-dir=…`). Nie uruchamiać dwóch sidecarów w trybie pełnym naraz przy operacjach na RAM.

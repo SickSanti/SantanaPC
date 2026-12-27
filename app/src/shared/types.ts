@@ -7,6 +7,7 @@ import type { PcSnapshot, SnapshotSummary } from './snapshots';
 import type { SmartDiskHistory } from './smart';
 import type { DriverInventory, WuResult } from './drivers';
 import type { ExportResult, OpenResult } from './package';
+import { DEFAULT_RGB_SETTINGS, type RgbSettings, type RgbUiState } from './rgb';
 
 export type NotifyKind = 'whea' | 'tdr' | 'throttle' | 'smart';
 
@@ -76,6 +77,8 @@ export interface Settings {
   updates: UpdateSettings;
   /** Stabilność → „Wyczyść”: pokazuj tylko zdarzenia od tej chwili (null = wszystkie). */
   diagSince: number | null;
+  /** Podświetlenie RGB (zakładka „Podświetlenie”); domyślnie wyłączone. */
+  rgb: RgbSettings;
 }
 
 export interface UpdateSettings {
@@ -118,6 +121,7 @@ export const DEFAULT_SETTINGS: Settings = {
   trayTemp: 'off',
   updates: { auto: true, skip: null },
   diagSince: null,
+  rgb: DEFAULT_RGB_SETTINGS,
 };
 
 export type SidecarPhase =
@@ -295,4 +299,22 @@ export interface SantanaApi {
   onNavigate(cb: (t: NavTarget) => void): () => void;
   /** ścieżka upuszczonego pliku (webUtils) */
   pathForFile(file: File): string;
+  // ---------- podświetlenie RGB ----------
+  rgbGet(): Promise<RgbUiState>;
+  /** Włącza / wyłącza sterowanie. Odmowa (np. działa SignalRGB) → `notice` w zwróconym stanie, `enabled` false. */
+  rgbSetEnabled(enabled: boolean): Promise<RgbUiState>;
+  /** Nowa konfiguracja (sprawdzana w procesie głównym); wysyłana do kontrolera z opóźnieniem 150 ms. */
+  rgbSetConfig(config: unknown): void;
+  rgbSetOptions(patch: { offOnLock?: boolean; offOnSleep?: boolean }): Promise<RgbUiState>;
+  /** „Zapisz w płycie” */
+  rgbSave(): Promise<RgbUiState>;
+  /** Test diod: pierwsze `count` diod strefy `zone` na biało; zone = -1 kończy test. */
+  rgbTest(zone: number, count: number): void;
+  /** Przywraca światła sprzed włączenia i wyłącza sterowanie. */
+  rgbRestoreSnapshot(): Promise<RgbUiState>;
+  /** Synchronizacja pamięci RAM Corsair z resztą świateł (config.ram.enabled). Odmowa → `notice` (np. wymaga pełnego trybu). */
+  rgbSetRam(enabled: boolean): Promise<RgbUiState>;
+  /** Zapis stałego koloru '#rrggbb' w pamięci modułów RAM (świeci bez aplikacji). Wynik w `ram.lastSave`. */
+  rgbRamSaveStatic(color: string): Promise<RgbUiState>;
+  onRgb(cb: (s: RgbUiState) => void): () => void;
 }

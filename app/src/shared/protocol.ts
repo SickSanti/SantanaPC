@@ -1,6 +1,6 @@
 // Komunikaty sidecara (C#) — lustro sidecar/SantanaPC.Sidecar/Protocol.cs. Opis: /protocol.md.
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 9;
 
 export type Mode = 'safe' | 'full';
 
@@ -291,7 +291,45 @@ export interface AuditInfoMessage {
   gpus: GpuBar[];
 }
 
+// ---------- podświetlenie RGB (od v8; ASRock Polychrome USB) ----------
+
+/** 'ram' (od v9) = moduł pamięci Corsair DDR5, strefa wirtualna 8 albo 9 */
+export type RgbZoneKind = 'rgb' | 'argb' | 'fixed' | 'ram';
+
+/** Strefa obecna na płycie (sidecar wysyła tylko te z ustawionym bitem obecności). */
+export interface RgbZoneInfo {
+  /** indeks strefy w kontrolerze: 0,1 = 12V RGB, 2,3,7 = ARGB, 4,5,6 = stałe na płycie */
+  index: number;
+  name: string;
+  kind: RgbZoneKind;
+  /** liczba diod z konfiguracji kontrolera (12V RGB = 1) */
+  ledsMax: number;
+}
+
+export interface RgbDeviceInfo {
+  name: string;
+  zones: RgbZoneInfo[];
+}
+
+export type RgbMode = 'off' | 'hardware' | 'direct' | 'test' | 'paused';
+
+export interface RgbStateMessage {
+  type: 'rgbState';
+  open: boolean;
+  mode: RgbMode;
+  device: RgbDeviceInfo | null;
+  /** zmierzone klatki/s w trybie płynnym, inaczej 0 */
+  fps: number;
+  /** po rgbSave: czas zapisu (unix ms) */
+  savedAt?: number;
+  /** komunikat dla użytkownika (po polsku) */
+  error?: string;
+  /** od v9: stan pamięci RAM; null = RAM nie jest włączona */
+  ram?: { available: boolean; dimms: number; error?: string } | null;
+}
+
 export type SidecarMessage =
+  | RgbStateMessage
   | AuditInfoMessage
   | ProcessesMessage
   | HelloMessage

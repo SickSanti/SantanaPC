@@ -28,6 +28,8 @@
 
   <ItemGroup>
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
+    <!-- HID: kontroler podświetlenia ASRock Polychrome USB (i tak zależność LHM; jawnie, bo używamy jej bezpośrednio). -->
+    <PackageReference Include="HidSharp" Version="2.6.4" />
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
   </ItemGroup>
 

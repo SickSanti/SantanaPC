@@ -15,6 +15,7 @@ import { Disks } from './views/Disks';
 import { Recorder } from './views/Recorder';
 import { Diagnostics } from './views/Diagnostics';
 import { Fans } from './views/Fans';
+import { Rgb } from './views/Rgb';
 import { judgeDisk } from '../shared/disks';
 import type { SmartDiskHistory } from '../shared/smart';
 import { Audit } from './views/Audit';
@@ -26,7 +27,7 @@ import type { OpenedPackage, OpenResult } from '../shared/package';
 import { SettingsView } from './views/SettingsView';
 import type { FanState } from '../shared/fans';
 
-type View = 'dashboard' | 'sensors' | 'disks' | 'recorder' | 'diag' | 'fans' | 'audit' | 'drivers' | 'snapshots' | 'settings' | 'health' | 'setup';
+type View = 'dashboard' | 'sensors' | 'disks' | 'recorder' | 'diag' | 'fans' | 'rgb' | 'audit' | 'drivers' | 'snapshots' | 'settings' | 'health' | 'setup';
 
 interface NavItem {
   id: View;
@@ -42,6 +43,7 @@ const GROUPS: { id: string; label: string; items: NavItem[] }[] = [
       { id: 'dashboard', label: 'Pulpit' },
       { id: 'sensors', label: 'Czujniki' },
       { id: 'fans', label: 'Wentylatory' },
+      { id: 'rgb', label: 'Podświetlenie' },
     ],
   },
   {
@@ -69,6 +71,7 @@ const SIMPLE_NAV: NavItem[] = [
   { id: 'dashboard', label: 'Pulpit' },
   { id: 'health', label: 'Zdrowie i problemy' },
   { id: 'fans', label: 'Wentylatory' },
+  { id: 'rgb', label: 'Podświetlenie' },
   { id: 'setup', label: 'Konfiguracja i sterowniki' },
 ];
 
@@ -79,7 +82,7 @@ const ADVANCED_OF: Partial<Record<View, View>> = { health: 'diag', setup: 'audit
 const COLLAPSED_KEY = 'santana.nav.collapsed';
 
 /** Zakładki pokazujące ten komputer na żywo — w podglądzie paczki niedostępne. */
-const LIVE_ONLY = new Set<View>(['dashboard', 'sensors', 'fans', 'settings']);
+const LIVE_ONLY = new Set<View>(['dashboard', 'sensors', 'fans', 'rgb', 'settings']);
 
 const TITLES: Record<View, [string, string]> = {
   dashboard: ['Pulpit', 'Na żywo'],
@@ -88,6 +91,7 @@ const TITLES: Record<View, [string, string]> = {
   recorder: ['Czarna skrzynka', 'Ostatnie 2 minuty przed awarią'],
   diag: ['Stabilność', 'Awarie, BSOD, błędy sprzętowe'],
   fans: ['Wentylatory', 'Krzywe i profile'],
+  rgb: ['Podświetlenie', 'Światła RGB w obudowie'],
   audit: ['Sprawdź konfigurację', 'Tylko odczyt'],
   drivers: ['Sterowniki', 'Co zaktualizować — instalujesz sam'],
   snapshots: ['Migawki', 'Przed / Po'],
@@ -457,6 +461,8 @@ export function App() {
             ) : (
               <Disks disks={disks} advanced={advanced} isAdmin={!!status?.hello?.isAdmin} smart={smart} onAck={ackSmart} />
             )
+          ) : shownView === 'rgb' ? (
+            <Rgb advanced={advanced} temps={{ cpu: metrics?.cpu.temp ?? null, gpu: metrics?.gpu.temp ?? null }} />
           ) : !snap ? (
             <Waiting status={status} />
           ) : shownView === 'dashboard' && !advanced ? (

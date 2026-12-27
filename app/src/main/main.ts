@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerMonitor, shell, Tray } from 'electron';
 import { PROFILE_LABEL, type FanProfile } from '../shared/fans';
 import { FanManager } from './fans';
+import { RgbManager } from './rgb';
 import path from 'node:path';
 import { extractMetrics, HISTORY_MAX, toHistoryPoint, type HistoryPoint } from '../shared/metrics';
 import type { Disk, Mode } from '../shared/protocol';
@@ -58,6 +59,7 @@ let incidents: IncidentStore | null = null;
 const history: HistoryPoint[] = [];
 let disks: Disk[] | null = null;
 let fans: FanManager | null = null;
+let rgb: RgbManager | null = null;
 let notifier: Notifier | null = null;
 let updater: Updater | null = null;
 let pkgApi: { openFromArgv: (argv: string[]) => boolean } | null = null;
@@ -254,11 +256,19 @@ function start() {
         e.kind === 'emergency' ? 'dashboard' : 'fans',
       );
   });
+  // Podświetlenie: domyślnie wyłączone — wtedy RgbManager nie wysyła żadnej komendy rgb*.
+  rgb = new RgbManager(sidecar, (st) => win?.webContents.send('rgb:changed', st));
   powerMonitor.on('suspend', () => {
     stress.stop('Przerwano: uśpienie komputera.');
     fans?.release();
+    rgb?.suspend();
   });
-  powerMonitor.on('resume', () => fans?.resume());
+  powerMonitor.on('resume', () => {
+    fans?.resume();
+    rgb?.resume();
+  });
+  powerMonitor.on('lock-screen', () => rgb?.lock());
+  powerMonitor.on('unlock-screen', () => rgb?.unlock());
 
   createWindow();
   buildTray();
@@ -303,6 +313,7 @@ function start() {
   sidecar.on('snapshot', (snap) => {
     recorder?.push(snap);
     fans?.onSnapshot(snap);
+    rgb?.onSnapshot(snap);
     const m = extractMetrics(snap);
     history.push(toHistoryPoint(m));
     notifier?.onTop(snap.top);
@@ -405,6 +416,15 @@ function start() {
     if (!r || r.canceled || !r.filePaths[0]) return null;
     return path.basename(r.filePaths[0]);
   });
+  ipcMain.handle('rgb:get', () => rgb?.ui());
+  ipcMain.handle('rgb:set-enabled', (_e, v: unknown) => rgb?.setEnabled(v));
+  ipcMain.on('rgb:set-config', (_e, cfg: unknown) => rgb?.setConfig(cfg));
+  ipcMain.handle('rgb:set-options', (_e, patch: unknown) => rgb?.setOptions(patch));
+  ipcMain.handle('rgb:save', () => rgb?.save());
+  ipcMain.on('rgb:test', (_e, zone: unknown, count: unknown) => rgb?.test(zone, count));
+  ipcMain.handle('rgb:restore-snapshot', () => rgb?.restoreSnapshot());
+  ipcMain.handle('rgb:set-ram', (_e, v: unknown) => rgb?.setRam(v));
+  ipcMain.handle('rgb:ram-save-static', (_e, color: unknown) => rgb?.ramSaveStatic(color));
   ipcMain.handle('stress:get', () => stress.state());
   ipcMain.handle('stress:start', (_e, opts: unknown) => {
     const o = (opts && typeof opts === 'object' ? opts : {}) as Record<string, unknown>;
@@ -471,7 +491,8 @@ function announceIncident(summary: IncidentSummary) {
   toast({ title: 'SantanaPC: komputer uruchomił się ponownie po awarii', body: 'Czarna skrzynka zapisała 2 minuty przed awarią. Kliknij, żeby zobaczyć.' }, 'diag');
 }
 
-// Zamykanie: wentylatory do BIOS, potem grzecznie zatrzymujemy sidecar (który i tak oddaje je BIOS-owi przy wyjściu).
+// Zamykanie: wentylatory do BIOS, światła RGB oddane płycie (rgbClose), potem grzecznie zatrzymujemy sidecar
+// (który i tak oddaje wentylatory BIOS-owi, a światła płycie przy wyjściu).
 app.on('before-quit', (e) => {
   if (quitting) return;
   quitting = true;
@@ -481,7 +502,10 @@ app.on('before-quit', (e) => {
   stress.stop('Zamykanie aplikacji.');
   fans?.release();
   e.preventDefault();
-  void sidecar.stop().finally(() => app.quit());
+  void (rgb?.shutdown() ?? Promise.resolve())
+    .catch(() => {})
+    .then(() => sidecar.stop())
+    .finally(() => app.quit());
 });
 
 app.on('window-all-closed', () => {

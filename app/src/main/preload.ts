@@ -4,6 +4,7 @@ import type { IncidentSummary, NavTarget, NotifyEntry, SantanaApi, Settings, Sid
 import type { SmartDiskHistory } from '../shared/smart';
 import type { FanState } from '../shared/fans';
 import type { OpenResult } from '../shared/package';
+import type { RgbUiState } from '../shared/rgb';
 
 const on = <T>(channel: string, cb: (v: T) => void) => {
   const h = (_e: IpcRendererEvent, v: T) => cb(v);
@@ -93,6 +94,16 @@ const api: SantanaApi = {
   snapshotCreate: (name) => ipcRenderer.invoke('snapshots:create', name),
   snapshotRename: (id, name) => ipcRenderer.invoke('snapshots:rename', id, name),
   snapshotDelete: (id) => ipcRenderer.invoke('snapshots:delete', id),
+  rgbGet: () => ipcRenderer.invoke('rgb:get'),
+  rgbSetEnabled: (enabled) => ipcRenderer.invoke('rgb:set-enabled', enabled),
+  rgbSetConfig: (config) => ipcRenderer.send('rgb:set-config', config),
+  rgbSetOptions: (patch) => ipcRenderer.invoke('rgb:set-options', patch),
+  rgbSave: () => ipcRenderer.invoke('rgb:save'),
+  rgbTest: (zone, count) => ipcRenderer.send('rgb:test', zone, count),
+  rgbRestoreSnapshot: () => ipcRenderer.invoke('rgb:restore-snapshot'),
+  rgbSetRam: (enabled) => ipcRenderer.invoke('rgb:set-ram', enabled),
+  rgbRamSaveStatic: (color) => ipcRenderer.invoke('rgb:ram-save-static', color),
+  onRgb: (cb) => on<RgbUiState>('rgb:changed', cb),
 };
 
 contextBridge.exposeInMainWorld('santana', api);

@@ -8,7 +8,7 @@ namespace SantanaPC.Sidecar;
 
 public static class ProtocolInfo
 {
-    public const int Version = 7;
+    public const int Version = 9;
 }
 
 // ---------- sidecar → Electron ----------
@@ -215,9 +215,58 @@ public sealed record AuditInfoMessage(IReadOnlyList<MonitorDto> Monitors, IReadO
     public string Type => "auditInfo";
 }
 
+/// <summary>Strefa podświetlenia (tylko obecne). Kind: rgb | argb | fixed | ram. LedsMax: liczba z cfg 0x02 (ARGB najwyżej 80);
+/// od v9 strefy 8 i 9 = moduły RAM Corsair (kind „ram”, 10 diod).</summary>
+public sealed record RgbZoneDto(int Index, string Name, string Kind, int LedsMax);
+
+public sealed record RgbDeviceDto(string Name, IReadOnlyList<RgbZoneDto> Zones);
+
+/// <summary>Stan podświetlenia (od v8). Mode: off | hardware | direct | test | paused.</summary>
+public sealed record RgbStateMessage(
+    bool Open,
+    string Mode,
+    RgbDeviceDto? Device,
+    int Fps,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? SavedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Error,
+    RamStateDto? Ram = null)   // od v9: null = podświetlenie RAM nie jest włączone
+{
+    public string Type => "rgbState";
+}
+
+/// <summary>Stan podświetlenia RAM (od v9). Available = trwa sterowanie; Dimms = potwierdzone moduły.</summary>
+public sealed record RamStateDto(
+    bool Available,
+    int Dimms,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Error);
+
 // ---------- Electron → sidecar ----------
 
-public sealed record Command(string Cmd, string? Token, int? Ms, string? Path = null, string? Cdb = null, string? Symbols = null, string? Id = null, double? Duty = null, bool? Enabled = null, string? Sid = null, IReadOnlyList<string>? Names = null, string? Text = null, int? ExitCode = null, string? Error = null);
+/// <summary>Konfiguracja podświetlenia z interfejsu (ten sam kształt co RgbConfig w app/src/shared/rgb.ts). Sidecar i tak ją waliduje.</summary>
+public sealed record RgbConfigDto(
+    string? Engine,
+    string? Effect,
+    IReadOnlyList<string>? Colors,
+    double? Speed,
+    double? Brightness,
+    string? ColorOrder,
+    IReadOnlyList<RgbZoneCfgDto>? Zones,
+    RgbTempCfgDto? Temp,
+    string? Layout = null,          // od v9: "sync" (domyślnie) | "strip"
+    RgbRamCfgDto? Ram = null);      // od v9: brak = RAM wyłączona
+
+public sealed record RgbRamCfgDto(bool? Enabled);
+
+public sealed record RgbZoneCfgDto(int Index, bool Enabled, int? Leds);
+
+public sealed record RgbTempCfgDto(string? Source, double? Low, double? High);
+
+public sealed record Command(string Cmd, string? Token, int? Ms, string? Path = null, string? Cdb = null, string? Symbols = null, string? Id = null, double? Duty = null, bool? Enabled = null, string? Sid = null, IReadOnlyList<string>? Names = null, string? Text = null, int? ExitCode = null, string? Error = null,
+    RgbConfigDto? Rgb = null, bool? Restore = null, int? Zone = null, int? Count = null, string? Color = null);
+// pamięć RAM (v9): "rgbOpen" może mieć rgb (żeby od razu wiedzieć o ram.enabled); "ramSaveStatic" (color "#rrggbb")
+//      → actionResult "ramSaveStatic" (zapis stałego koloru w module, działa też bez włączonego sterowania)
+// podświetlenie (v8): "rgbOpen", "rgbApply" (rgb), "rgbSave" (rgb), "rgbPause" (enabled), "rgbTest" (zone, count),
+//      "rgbClose" (restore) → rgbState
 // instalacja: "setAutostart" (enabled, sid), "queryAutostart", "installPawnIo" → actionResult
 // cmd: "auth" (token), "setInterval" (ms), "refreshDisks", "listDumps", "analyzeDump" (path, cdb, symbols, sid),
 //      "parseDump" (path, text + exitCode albo error) → dumpAnalysis, usuwa kopię zrzutu,
@@ -242,6 +291,7 @@ public sealed record Command(string Cmd, string? Token, int? Ms, string? Path = 
 [JsonSerializable(typeof(FanEventMessage))]
 [JsonSerializable(typeof(AuditInfoMessage))]
 [JsonSerializable(typeof(ProcessesMessage))]
+[JsonSerializable(typeof(RgbStateMessage))]
 [JsonSerializable(typeof(Command))]
 public partial class Json : JsonSerializerContext
 {

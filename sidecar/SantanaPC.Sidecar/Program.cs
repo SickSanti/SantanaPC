@@ -107,6 +107,42 @@ if (args.Contains("--diag-procs"))
     foreach (var g in a.Gpus) w.WriteLine($"GPU: {g.Name} BAR1={g.Bar1MB} MB VRAM={g.VramMB} MB");
     return 0;
 }
+if (Array.IndexOf(args, "--diag-rgb-walk") is var wi and >= 0)
+{
+    // Test programisty: ramki per-LED przez 10 s (pierwsze <count> diod strefy <zone>), potem przywrócenie migawki (bez 0x12).
+    using var w = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
+    if (wi + 2 >= args.Length || !int.TryParse(args[wi + 1], out var wz) || !int.TryParse(args[wi + 2], out var wc))
+    {
+        w.WriteLine("Użycie: --diag-rgb-walk <strefa 0-7 albo -1 = surowe gniazda> <liczba diod> [--set-direct]");
+        return 2;
+    }
+    Diag.RgbWalk(w, wz, wc, args.Contains("--set-direct"));
+    return 0;
+}
+if (args.Contains("--diag-ram"))
+{
+    // Tylko odczyt: tożsamość kontrolerów RGB pamięci (0x43/0x44 na 0x19 i 0x1B), WMI, ochrona SPD. Wymaga administratora + PawnIO.
+    using var w = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
+    Diag.Ram(w);
+    return 0;
+}
+if (Array.IndexOf(args, "--diag-ram-save") is var rsi and >= 0)
+{
+    // Zapis stałego koloru w pamięci modułów RAM (z pełnymi kontrolami). Użycie: --diag-ram-save #0050ff
+    using var w = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
+    if (rsi + 1 >= args.Length || RgbEffects.ParseColor(args[rsi + 1]) is not { } rc)
+    {
+        w.WriteLine("Użycie: --diag-ram-save #rrggbb");
+        return 2;
+    }
+    return Diag.RamSave(w, rc) ? 0 : 1;
+}
+if (args.Contains("--diag-rgb"))
+{
+    using var w = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
+    Diag.Rgb(w);
+    return 0;
+}
 if (args.Contains("--diag-signals"))
 {
     using var w = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
@@ -145,6 +181,29 @@ FanController? fans = null;
 ProcessSampler? procs = null;
 IReadOnlyList<string>? pendingWatch = null; // „watch” mogło przyjść, zanim powstał ProcessSampler
 var connected = true;
+// Podświetlenie: obiekt istnieje tylko po „rgbOpen” (przełącznik w interfejsie). rgbClosing = zamykanie poprzedniego.
+RgbController? rgb = null;
+var rgbClosing = Task.CompletedTask;
+var rgbLock = new object();
+var ramSaveLock = new SemaphoreSlim(1, 1);
+HardwareService? hw = null;
+
+RgbController? TakeRgb() { lock (rgbLock) { var r = rgb; rgb = null; return r; } }
+
+// Jak rgbClose{restore}: odpowiednik sprzętowy albo migawka, zamknięcie urządzenia, koniec wątku (w tle).
+Task<RgbStateMessage> CloseRgb(bool restore)
+{
+    var r = TakeRgb();
+    if (r == null) return Task.FromResult(RgbController.ClosedState());
+    var t = r.Close(restore);
+    lock (rgbLock) rgbClosing = t.ContinueWith(_ => r.Dispose(), TaskScheduler.Default);
+    return t;
+}
+
+void SendRgb(Task<RgbStateMessage> t) => _ = Task.Run(async () =>
+{
+    try { await Send(await t); } catch { }
+});
 
 // Polecenia z Electrona.
 _ = Task.Run(async () =>
@@ -157,6 +216,7 @@ _ = Task.Run(async () =>
             // Rozłączenie pipe = koniec (finally oddaje wentylatory BIOS-owi). W teście ręcznym (--stdio) brak wejścia nic nie znaczy.
             connected = false;
             fans?.AutoAll();
+            _ = CloseRgb(false);
             if (!opts.Stdio) cts.Cancel();
             break;
         }
@@ -256,11 +316,72 @@ _ = Task.Run(async () =>
                     await Send(new CalibrationMessage(res));
                 });
                 break;
+
+            // ---------- podświetlenie (v8) ----------
+            case "rgbOpen" when !cts.IsCancellationRequested:
+            {
+                RgbController r;
+                lock (rgbLock)
+                {
+                    if (rgb is { Alive: false } dead) { rgb = null; dead.Dispose(); }
+                    if (rgb == null)
+                    {
+                        rgb = new RgbController(() => hw, rgbClosing);
+                        rgb.Failed += st => _ = Send(st);
+                    }
+                    r = rgb;
+                }
+                SendRgb(r.Open(cmd.Rgb));
+                break;
+            }
+            case "rgbApply" when cmd.Rgb != null:
+                SendRgb(rgb?.Apply(cmd.Rgb) ?? Task.FromResult(RgbController.ClosedState()));
+                break;
+            case "rgbSave" when cmd.Rgb != null:
+                SendRgb(rgb?.Save(cmd.Rgb) ?? Task.FromResult(RgbController.ClosedState()));
+                break;
+            case "rgbPause" when cmd.Enabled is { } paused:
+                SendRgb(rgb?.Pause(paused) ?? Task.FromResult(RgbController.ClosedState()));
+                break;
+            case "rgbTest" when cmd.Zone is { } tz:
+                SendRgb(rgb?.Test(tz, cmd.Count ?? 0) ?? Task.FromResult(RgbController.ClosedState()));
+                break;
+            case "rgbClose":
+                SendRgb(CloseRgb(cmd.Restore ?? false));
+                break;
+            case "ramSaveStatic" when cmd.Color != null:
+            {
+                var color = cmd.Color;
+                _ = Task.Run(async () =>
+                {
+                    ActionResultMessage res;
+                    try
+                    {
+                        if (RgbEffects.ParseColor(color) is not { } c) res = new("ramSaveStatic", false, "Nieprawidłowy kolor.");
+                        else
+                        {
+                            await ramSaveLock.WaitAsync();
+                            try
+                            {
+                                RgbController? live;
+                                lock (rgbLock) live = rgb;
+                                // Najpierw przez działające sterowanie RAM (ten sam wątek co ramki), inaczej jednorazowo.
+                                var r = live is { Alive: true } ? await live.RamSaveStatic(c) : null;
+                                r ??= await Task.Run(() => CorsairDram.SaveStaticOnce(hw, c));
+                                res = new("ramSaveStatic", r.Ok, r.Message);
+                            }
+                            finally { ramSaveLock.Release(); }
+                        }
+                    }
+                    catch (Exception ex) { res = new("ramSaveStatic", false, $"Błąd zapisu w pamięci RAM: {ex.Message}"); }
+                    await Send(res);
+                });
+                break;
+            }
         }
     }
 });
 
-HardwareService? hw = null;
 try
 {
     var cpuName = SystemProbe.CpuName();
@@ -305,6 +426,11 @@ try
         var elapsed = sw.Elapsed.TotalMilliseconds;
         var top = procs?.Sample();
         await Send(new SnapshotMessage(++seq, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Math.Round(elapsed, 1), data, signals, top, procs?.Running()));
+        if (rgb is { } rgbNow)
+        {
+            var (cpuT, gpuT) = RgbController.TempsFrom(data);
+            rgbNow.SetTemps(cpuT, gpuT);
+        }
         if (fans != null)
         {
             try { fans.Tick(data, connected); }
@@ -338,6 +464,8 @@ finally
 {
     // Fail-safe: każde wyjście z sidecara (także po zniknięciu Electrona) oddaje wentylatory BIOS-owi.
     try { fans?.Dispose(); } catch { }
+    // Podświetlenie jak rgbClose{restore:false}: światła zostają (odpowiednik sprzętowy), urządzenie zamknięte.
+    try { _ = CloseRgb(false); Task rc; lock (rgbLock) rc = rgbClosing; rc.Wait(12_000); } catch { }
     try { DumpCopies.RemoveAll(); } catch { }
     hw?.Dispose();
     procs?.Dispose();
@@ -361,6 +489,7 @@ Task Send<T>(T message)
         FanEventMessage m => JsonSerializer.Serialize(m, Json.Default.FanEventMessage),
         AuditInfoMessage m => JsonSerializer.Serialize(m, Json.Default.AuditInfoMessage),
         ProcessesMessage m => JsonSerializer.Serialize(m, Json.Default.ProcessesMessage),
+        RgbStateMessage m => JsonSerializer.Serialize(m, Json.Default.RgbStateMessage),
         _ => throw new ArgumentException("Nieznany typ komunikatu"),
     };
     return transport.WriteLineAsync(json, cts.Token);

@@ -23,6 +23,7 @@ import {
   type SmoothState,
 } from '../shared/fans';
 import { extractMetrics } from '../shared/metrics';
+import { RGB_CONFLICT_EXES } from '../shared/rgb';
 import type { Calibration, FansMessage, SnapshotMessage } from '../shared/protocol';
 import { fullscreenActive } from './notify';
 import type { SidecarManager } from './sidecar';
@@ -139,9 +140,12 @@ export class FanManager {
     }
   }
 
-  /** Sidecar raportuje w każdej próbce, które z tych procesów działają. */
+  /**
+   * Sidecar raportuje w każdej próbce, które z tych procesów działają. Komenda `watch` zastępuje CAŁĄ listę,
+   * więc to jedyne miejsce, które ją wysyła: reguły profili + programy od wentylatorów + programy od RGB (RgbManager).
+   */
   private sendWatch() {
-    const names = [...new Set([...(this.cfg.rules ?? []).map((r) => r.exe.toLowerCase()), ...CONFLICT_EXES])];
+    const names = [...new Set([...(this.cfg.rules ?? []).map((r) => r.exe.toLowerCase()), ...CONFLICT_EXES, ...RGB_CONFLICT_EXES])];
     this.sidecar.send({ cmd: 'watch', names });
   }
 
