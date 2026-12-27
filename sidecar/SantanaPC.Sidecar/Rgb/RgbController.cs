@@ -633,7 +633,7 @@ public sealed class RgbController : IDisposable
             var white = new RgbColor(TestLevel, TestLevel, TestLevel);
             for (var i = 0; i < t.Count; i++) _layout.Put(_frame, t.Zone, i, white, [0, 1, 2]);
         }
-        else _layout.BuildFrame(_strip, _segments, _cfg!.Perm, _frame);
+        else _layout.BuildFrame(_strip, _segments, _cfg!.Perm, _frame, _rgSwap);
         if (Io(() => _dev!.WriteDirect(_frame))) CountFrame();
     }
 

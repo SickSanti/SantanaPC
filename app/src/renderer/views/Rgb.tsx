@@ -894,12 +894,12 @@ function Options({ st, cfg, update, advanced }: { st: RgbUiState; cfg: RgbConfig
         <div className="rgbx-row is-static">
           <span className="min-w-0 flex-1">
             <span className="block text-[14px]">Kolejność kolorów</span>
-            <span className="block text-[12.5px] text-[var(--text-3)]">Zmień, jeśli kolory się nie zgadzają (np. wybierasz czerwony, a świeci zielony). Domyślnie GRB.</span>
+            <span className="block text-[12.5px] text-[var(--text-3)]">Zmień, jeśli kolory się nie zgadzają (np. wybierasz czerwony, a świeci zielony). Domyślnie „Automatycznie” — według ustawień płyty.</span>
           </span>
           <select className="sel num" value={cfg.colorOrder} onChange={(e) => update({ colorOrder: e.target.value as RgbColorOrder })}>
             {RGB_COLOR_ORDERS.map((o) => (
               <option key={o} value={o}>
-                {o}
+                {o === 'AUTO' ? 'Automatycznie' : o}
               </option>
             ))}
           </select>

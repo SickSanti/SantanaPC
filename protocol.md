@@ -140,7 +140,7 @@ Każda komenda dostaje odpowiedź `rgbState`; ten sam komunikat przychodzi też 
 6 „Płyta (PCB)”, 7 „ARGB 3”; obecna = bit w cfg 0x01 i liczba z cfg 0x02 ≠ 0x1E (ARGB 3 tylko przy > 30; ARGB najwyżej 80).
 
 `RgbConfig` (`rgb`): `engine` direct|hardware, `effect` off|static|breathing|strobe|spectrum|rainbow|wave|scanner|temperature,
-`colors` ['#rrggbb', opcjonalnie drugi], `speed` i `brightness` 0–100, `colorOrder` (GRB domyślnie; tylko ramki per-LED),
+`colors` ['#rrggbb', opcjonalnie drugi], `speed` i `brightness` 0–100, `colorOrder` (AUTO domyślnie = wg RGSwap złącza, albo GRB/RGB/…; tylko ramki per-LED),
 `zones` [{index, enabled, leds}], `temp` {source cpu|gpu, low, high}. Sidecar waliduje wszystko jeszcze raz (zakresy,
 nieznany efekt → static, zły kolor → #ffffff, tylko obecne strefy; strefa nieznana konfiguracji = włączona, wszystkie diody).
 

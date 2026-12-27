@@ -21,7 +21,7 @@ import type { RgbStateMessage, RgbZoneInfo } from './protocol';
 
 export type RgbEffect = 'off' | 'static' | 'breathing' | 'strobe' | 'spectrum' | 'rainbow' | 'wave' | 'scanner' | 'temperature';
 export type RgbEngine = 'direct' | 'hardware';
-export type RgbColorOrder = 'GRB' | 'RGB' | 'RBG' | 'BGR' | 'BRG' | 'GBR';
+export type RgbColorOrder = 'AUTO' | 'GRB' | 'RGB' | 'RBG' | 'BGR' | 'BRG' | 'GBR';
 /** 'sync' = każda strefa te same kolory w tym samym momencie; 'strip' = jeden ciągły pasek przez wszystkie strefy */
 export type RgbLayoutMode = 'sync' | 'strip';
 
@@ -54,8 +54,10 @@ export interface RgbConfig {
   speed: number;
   /** 0..100 */
   brightness: number;
-  /** kolejność bajtów koloru na złączu (domyślnie GRB, jak w płycie) */
+  /** kolejność bajtów koloru na złączu; AUTO = wg ustawienia RGSwap każdego złącza w kontrolerze */
   colorOrder: RgbColorOrder;
+  /** 2 = colorOrder ustawione w wersji ≥ 1.3.1 (w 1.3.0 domyślne było 'GRB', które daje fiolet zamiast niebieskiego) */
+  colorOrderV?: number;
   zones: RgbZoneCfg[];
   temp: RgbTempCfg;
   /** od v9; brak = 'sync' (sanitizeRgbConfig zawsze uzupełnia) */
@@ -133,7 +135,7 @@ export interface RgbRamUi {
   lastSave: { ok: boolean; message: string; at: number } | null;
 }
 
-export const RGB_COLOR_ORDERS: RgbColorOrder[] = ['GRB', 'RGB', 'RBG', 'BGR', 'BRG', 'GBR'];
+export const RGB_COLOR_ORDERS: RgbColorOrder[] = ['AUTO', 'GRB', 'RGB', 'RBG', 'BGR', 'BRG', 'GBR'];
 
 export const DEFAULT_RGB_CONFIG: RgbConfig = {
   engine: 'direct',
@@ -141,7 +143,8 @@ export const DEFAULT_RGB_CONFIG: RgbConfig = {
   colors: ['#ffffff', '#0050ff'],
   speed: 50,
   brightness: 80,
-  colorOrder: 'GRB',
+  colorOrder: 'AUTO',
+  colorOrderV: 2,
   zones: [],
   temp: { source: 'cpu', low: 45, high: 85 },
   layout: 'sync',
@@ -317,7 +320,11 @@ export function sanitizeRgbConfig(raw: unknown, zones?: RgbZoneInfo[] | null): R
     colors,
     speed: num(r.speed, 0, 100, d.speed),
     brightness: num(r.brightness, 0, 100, d.brightness),
-    colorOrder: RGB_COLOR_ORDERS.includes(r.colorOrder as RgbColorOrder) ? (r.colorOrder as RgbColorOrder) : 'GRB',
+    colorOrder:
+      RGB_COLOR_ORDERS.includes(r.colorOrder as RgbColorOrder) && (r.colorOrderV === 2 || r.colorOrder !== 'GRB')
+        ? (r.colorOrder as RgbColorOrder)
+        : 'AUTO',
+    colorOrderV: 2,
     zones: outZones,
     temp: { source: t.source === 'gpu' ? 'gpu' : 'cpu', low, high },
     layout: r.layout === 'strip' ? 'strip' : 'sync',

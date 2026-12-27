@@ -1,7 +1,1 @@
-- Nowa zakładka **Podświetlenie**: sterowanie światłami RGB w obudowie zamiast SignalRGB. Domyślnie jest wyłączona i wtedy SantanaPC w ogóle nie dotyka świateł.
-- Obsługuje kontroler RGB płyt ASRock (Polychrome USB): wszystkie złącza naraz, efekty płynne (tęcza, fala, oddychanie, skaner, kolor od temperatury procesora lub karty) i sprzętowe.
-- Tryb „Synchronicznie”: każdy element pokazuje te same kolory w tym samym momencie. Albo „Jeden pasek”: efekt przechodzi z elementu na element.
-- „Zapisz w płycie”: efekt zostaje w kontrolerze i świeci bez żadnego programu, także po restarcie.
-- Pamięć RAM Corsair Vengeance RGB DDR5 (opcja, wymaga pełnego trybu czujników): synchronizacja z resztą świateł albo stały kolor zapisany w modułach.
-- Podgląd na żywo wnętrza komputera, test liczby diod na każdym złączu, gaszenie świateł przy uśpieniu i blokadzie ekranu.
-- Zakładka nie włącza się, gdy działa SignalRGB, OpenRGB, iCUE, MSI Center lub inny program do RGB, i sama się wstrzymuje, gdy taki program wystartuje.
+- Podświetlenie: poprawione kolory w efektach płynnych. Niebieski świecił na fioletowo, bo złącza płyty dostawały kolory w złej kolejności. Teraz kolejność jest ustawiana automatycznie według ustawień płyty (opcja „Kolejność kolorów” w trybie zaawansowanym ma nową pozycję „Automatycznie”).

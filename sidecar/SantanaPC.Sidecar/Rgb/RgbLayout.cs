@@ -103,11 +103,18 @@ public sealed class RgbLayout
     public int Start(int zone) => _start[zone];
     public int Size(int zone) => _size[zone];
 
+    private static readonly byte[] PermRgb = [0, 1, 2];
+    private static readonly byte[] PermGrb = [1, 0, 2];
+
     /// <summary>Zamienia nazwę kolejności („GRB”) na permutację: bajt k na kablu = kanał perm[k] (0 = R, 1 = G, 2 = B).</summary>
     public static byte[] Order(string? order)
     {
-        var o = (order ?? "GRB").ToUpperInvariant();
-        if (o.Length != 3 || o.Distinct().Count() != 3 || o.Any(ch => ch is not ('R' or 'G' or 'B'))) o = "GRB";
+        var o = (order ?? "AUTO").ToUpperInvariant();
+        // AUTO = kolejność wg bitu RGSwap strefy (tablica konfiguracji 3): bit ustawiony → R,G,B, inaczej G,R,B.
+        // Na B760 Pro RS wszystkie strefy mają bit ustawiony (0xCF): wentylatory chłodzenia chcą R,G,B (sprawdzone 2026-12-28 —
+        // przy G,R,B niebieski #0050FF wychodził fioletowy).
+        if (o == "AUTO") return [];
+        if (o.Length != 3 || o.Distinct().Count() != 3 || o.Any(ch => ch is not ('R' or 'G' or 'B'))) return [];
         return o.Select(ch => (byte)(ch == 'R' ? 0 : ch == 'G' ? 1 : 2)).ToArray();
     }
 
@@ -131,11 +138,14 @@ public sealed class RgbLayout
     /// Buduje ramkę 909 bajtów z logicznego paska (strefy sklejone wg <see cref="StripOrder"/>).
     /// Wszystko, czego pasek nie pokrywa (strefy wyłączone, diody ponad ustawioną liczbę), jest czarne.
     /// </summary>
-    public void BuildFrame(ReadOnlySpan<RgbColor> strip, IReadOnlyList<RgbSegment> segments, ReadOnlySpan<byte> perm, Span<byte> frame)
+    public void BuildFrame(ReadOnlySpan<RgbColor> strip, IReadOnlyList<RgbSegment> segments, ReadOnlySpan<byte> perm, Span<byte> frame, byte rgSwap = 0)
     {
         frame[..FrameBytes].Clear();
         foreach (var s in segments)
+        {
+            ReadOnlySpan<byte> p = perm.Length == 3 ? perm : ((rgSwap >> s.Zone) & 1) == 1 ? PermRgb : PermGrb;
             for (var i = 0; i < s.Count && s.Start + i < strip.Length; i++)
-                Put(frame, s.Zone, i, strip[s.Start + i], perm);
+                Put(frame, s.Zone, i, strip[s.Start + i], p);
+        }
     }
 }

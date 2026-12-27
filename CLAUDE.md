@@ -241,3 +241,4 @@ Po każdym etapie podaj użytkownikowi konkretne kroki testu.
 - Narzędzia: `--diag-rgb` (odczyt), `--diag-rgb-walk <strefa> <n>`, `--diag-ram` (odczyt), `--diag-ram-save #rrggbb`. Konflikty RGB dopisane do jedynej listy `watch` w `FanManager.sendWatch`.
 - U użytkownika: chłodzenie CPU (3 wentylatory) + wentylator obudowy = ARGB 2; ARGB 1 nic nie świeci; zapisane w płycie i RAM na stałe `#20A0FF`. Liczba diod ARGB 2 do ustawienia w zakładce.
 - Test UI bez zainstalowanej wersji: profil `D:\SantanaPC-cache\rgb-test-profile` (`electron . --user-data-dir=…`). Nie uruchamiać dwóch sidecarów w trybie pełnym naraz przy operacjach na RAM.
+- Od 1.3.1 `colorOrder` domyślnie `AUTO`: kolejność ramek per-LED wg bitu RGSwap złącza (bit → R,G,B, brak → G,R,B). W 1.3.0 domyślne GRB dawało fiolet zamiast niebieskiego (potwierdzone u użytkownika: ręczne RGB naprawia). Zapisane 'GRB' bez `colorOrderV: 2` jest migrowane na AUTO.
