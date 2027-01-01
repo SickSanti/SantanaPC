@@ -1,3 +1,5 @@
+import { Detector, foregroundApp } from './detect-game';
+import { Gaming } from './gaming';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerMonitor, shell, Tray } from 'electron';
 import { PROFILE_LABEL, type FanProfile } from '../shared/fans';
 import { FanManager } from './fans';
@@ -64,6 +66,8 @@ let notifier: Notifier | null = null;
 let updater: Updater | null = null;
 let pkgApi: { openFromArgv: (argv: string[]) => boolean } | null = null;
 const stress = new StressTest((s) => win?.webContents.send('stress:state', s));
+/** Zapisuje trwające sesje gier (koniec pracy aplikacji, uśpienie, wylogowanie). */
+let stopGaming = () => {};
 let trayKey = '';
 let trayTip = '';
 let startHidden = process.argv.includes('--autostart');
@@ -105,7 +109,10 @@ function createWindow() {
   win.on('hide', () => stress.stop('Przerwano: okno zostało schowane.'));
   win.on('minimize', () => stress.stop('Przerwano: okno zostało zminimalizowane.'));
   // Wylogowanie / wyłączenie Windows: before-quit się wtedy nie wywołuje — oznaczamy czysty koniec tutaj.
-  win.on('session-end', () => recorder?.markClean());
+  win.on('session-end', () => {
+    recorder?.markClean();
+    stopGaming();
+  });
 
   // Upuszczony plik nie może przełączyć okna na file:// (paczki .santanapc obsługuje interfejs).
   win.webContents.on('will-navigate', (e, url) => {
@@ -223,7 +230,7 @@ function updateTray(m: Metrics) {
 }
 
 function setMode(mode: Mode) {
-  const s = updateSettings({ mode });
+  const s = updateSettings(mode === 'full' ? { mode, elevate: true } : { mode });
   refreshTray();
   void sidecar.start(s.mode, s.elevate, s.intervalMs);
 }
@@ -248,6 +255,18 @@ function start() {
     },
     () => refreshTray(),
   );
+  const gaming = new Gaming(dataDir);
+  const detector = new Detector();
+  fans.watchGames(gaming.data.names);
+  ipcMain.handle('gaming:get', () => gaming.data);
+  ipcMain.handle('gaming:names', (_e, names: unknown) => {
+    if (!Array.isArray(names) || names.length > 32 || names.some(n => typeof n !== 'string' || !/^[^\\/]{1,250}\.exe$/i.test(n))) return;
+    gaming.data.names = [...new Set(names.map(n => n.toLowerCase()))];
+    gaming.save();
+    fans?.watchGames(gaming.watchList());
+  });
+  stopGaming = () => gaming.stop();
+  powerMonitor.on('suspend', () => gaming.stop());
   sidecar.on('fanEvent', (e) => {
     if (e.kind === 'emergency') stress.stop('Przerwano: alarm termiczny — wentylatory na 100%.');
     if (e.kind === 'emergency' || e.kind === 'watchdog')
@@ -273,7 +292,7 @@ function start() {
   createWindow();
   buildTray();
 
-  notifier = new Notifier(dataDir, (e) => win?.webContents.send('notify:new', e));
+  notifier = new Notifier(dataDir, (e) => { gaming.alert(e); win?.webContents.send('notify:new', e); });
   notifier.start();
   let lastPhase = '';
   updater = new Updater(() => win, () => showWindow(), (u) => {
@@ -315,6 +334,15 @@ function start() {
     fans?.onSnapshot(snap);
     rgb?.onSnapshot(snap);
     const m = extractMetrics(snap);
+    // W trakcie zamykania próbki jeszcze przychodzą: nie mogą otworzyć nowej, pustej sesji.
+    const detected = quitting ? [] : detector.detect(snap.top, m.t, foregroundApp());
+    if (!quitting && (detected.length || gaming.data.names.length || gaming.data.active.length)) {
+      const pump = fans?.state().channels.find(c => c.config.role === 'pump')?.rpm ?? null;
+      const before=gaming.watchList().join('|');
+      gaming.sample(snap.running,m,pump,detected);
+      const after=gaming.watchList();
+      if(before!==after.join('|')) fans?.watchGames(after);
+    }
     history.push(toHistoryPoint(m));
     notifier?.onTop(snap.top);
     notifier?.onMetrics(m);
@@ -497,6 +525,7 @@ app.on('before-quit', (e) => {
   if (quitting) return;
   quitting = true;
   recorder?.markClean();
+  stopGaming();
   notifier?.stop();
   updater?.stop();
   stress.stop('Zamykanie aplikacji.');

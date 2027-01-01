@@ -1,1 +1,5 @@
-- Podświetlenie: poprawione kolory w efektach płynnych. Niebieski świecił na fioletowo, bo złącza płyty dostawały kolory w złej kolejności. Teraz kolejność jest ustawiana automatycznie według ustawień płyty (opcja „Kolejność kolorów” w trybie zaawansowanym ma nową pozycję „Automatycznie”).
+- Nowa zakładka „Gaming Report”: SantanaPC sama wykrywa grę i po jej zamknięciu pokazuje raport: czas gry, wykres i maksima temperatur procesora i karty graficznej, średnie obciążenie karty, obroty pompy oraz alerty. Porównuje też wynik z poprzednią sesją tej samej gry. Nierozpoznaną grę można dodać ręcznie. Raporty (ostatnie 30) zostają tylko na Twoim komputerze.
+- Wentylatory: nowy panel „Fan Insights” wyjaśnia, dlaczego wentylator kręci się tak, a nie inaczej.
+- Wentylatory: gdy polecenie nie dotrze do modułu czujników, aplikacja je ponawia, a kalibracja zgłasza brak odpowiedzi zamiast czekać bez końca. Poprawione zachowanie przy szybkim ponownym uśpieniu komputera.
+- Powiadomienia o błędach sprzętowych i resetach karty graficznej nie gubią zdarzeń, gdy pojawi się ich bardzo dużo naraz.
+- Wybranie trybu Pełnego zawsze prosi o uprawnienia administratora, bo bez nich ten tryb nie działa.

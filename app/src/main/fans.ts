@@ -59,6 +59,14 @@ export class FanManager {
   private cpu: number | null = null;
   private gpu: number | null = null;
   private paused = false;
+  private resumeTimer?: NodeJS.Timeout;
+  private pendingCal = new Map<string, NodeJS.Timeout>();
+  private games: string[] = [];
+  private hotter = new Map<string,string>();
+  watchGames(names: string[]) {
+    this.games = names;
+    this.sendWatch();
+  }
   private mode: 'safe' | 'full' | null = null;
   private pid: number | null = null;
   private lastEvent: FanState['lastEvent'] = null;
@@ -90,6 +98,8 @@ export class FanManager {
       this.emit();
     });
     sidecar.on('calibration', (c) => {
+      clearTimeout(this.pendingCal.get(c.id));
+      this.pendingCal.delete(c.id);
       this.cal.set(c.id, c);
       if (c.phase === 'done') {
         this.channel(c.id).calibration = { ...c, points: c.points };
@@ -109,8 +119,16 @@ export class FanManager {
       if (pid !== this.pid) {
         // Nowy proces sidecara: nie wie nic o naszych ustawieniach.
         this.pid = pid;
+        for (const [id, c] of this.cal) if (c.phase === 'running') {
+          clearTimeout(this.pendingCal.get(id));
+          this.pendingCal.delete(id);
+          this.cal.set(id, { ...c, phase: 'error', message: 'Przerwano połączenie z modułem.' });
+        }
         this.sent.clear();
         this.meta = null;
+        this.live.clear();
+        this.hotter.clear();
+        this.emit();
         if (pid) this.sendWatch();
       }
       this.mode = st.hello?.mode ?? null;
@@ -145,7 +163,7 @@ export class FanManager {
    * więc to jedyne miejsce, które ją wysyła: reguły profili + programy od wentylatorów + programy od RGB (RgbManager).
    */
   private sendWatch() {
-    const names = [...new Set([...(this.cfg.rules ?? []).map((r) => r.exe.toLowerCase()), ...CONFLICT_EXES, ...RGB_CONFLICT_EXES])];
+    const names = [...new Set([...(this.cfg.rules ?? []).map((r) => r.exe.toLowerCase()), ...this.games, ...CONFLICT_EXES, ...RGB_CONFLICT_EXES])];
     this.sidecar.send({ cmd: 'watch', names });
   }
 
@@ -181,6 +199,9 @@ export class FanManager {
       const c = this.cfg.channels[ch.id];
       if (!c?.role) continue;
       const raw = this.rawTemp(c, m.cpu.temp, m.gpu.temp, sensors);
+      if (raw != null && (c.source ?? defaultSource(c.role)) === 'max')
+        this.hotter.set(ch.id, raw === m.cpu.temp ? 'CPU' : 'GPU');
+      else this.hotter.delete(ch.id);
       this.smooth.set(ch.id, stepSmoothing(this.smooth.get(ch.id) ?? { smooth: null, eff: null }, raw, dt, c));
     }
 
@@ -253,8 +274,7 @@ export class FanManager {
       if (ch.busy) continue;
       if (!c || !isManaged(c, profile) || t == null) {
         if (this.sent.has(ch.id)) {
-          this.sidecar.send({ cmd: 'fanAuto', id: ch.id });
-          this.sent.delete(ch.id);
+          if (this.sidecar.send({ cmd: 'fanAuto', id: ch.id })) this.sent.delete(ch.id);
         }
         continue;
       }
@@ -269,8 +289,7 @@ export class FanManager {
       else next = Math.max(target, prev - 2);
       next = Math.round(next);
       if (!this.sent.has(ch.id) || Math.abs(next - this.sent.get(ch.id)!) >= 1) {
-        this.sidecar.send({ cmd: 'fanSet', id: ch.id, duty: next });
-        this.sent.set(ch.id, next);
+        if (this.sidecar.send({ cmd: 'fanSet', id: ch.id, duty: next })) this.sent.set(ch.id, next);
       }
     }
     if (any) this.sidecar.send({ cmd: 'fanKeepalive' });
@@ -351,9 +370,19 @@ export class FanManager {
 
   calibrate(id: unknown) {
     if (typeof id !== 'string') return;
-    this.cal.set(id, { id, phase: 'running', progress: 0, points: [], stopDuty: null, startDuty: null, maxRpm: null, message: 'Rozkręcam wentylator…' });
-    this.sent.delete(id);
-    this.sidecar.send({ cmd: 'fanCalibrate', id });
+    if (this.cal.get(id)?.phase === 'running') return;
+    const ok = this.sidecar.send({ cmd: 'fanCalibrate', id });
+    this.cal.set(id, { id, phase: ok ? 'running' : 'error', progress: 0, points: [], stopDuty: null, startDuty: null, maxRpm: null,
+      message: ok ? 'Oczekiwanie na potwierdzenie…' : 'Brak połączenia. Spróbuj ponownie.' });
+    if (ok) {
+      this.sent.delete(id);
+      this.pendingCal.set(id, setTimeout(() => {
+        this.pendingCal.delete(id);
+        const c = this.cal.get(id);
+        if (c) this.cal.set(id, { ...c, phase: 'error', message: 'Brak potwierdzenia. Sprawdź stan kanału.' });
+        this.emit();
+      }, 20_000)); // pierwszy pomiar trwa ok. 7 s, a na złączu bez wcześniejszych obrotów ok. 12 s
+    }
     this.emit();
   }
 
@@ -367,13 +396,15 @@ export class FanManager {
 
   /** Uśpienie / zamykanie: wszystko do BIOS. */
   release() {
+    clearTimeout(this.resumeTimer);
     this.paused = true;
     this.sidecar.send({ cmd: 'fanAutoAll' });
     this.sent.clear();
   }
 
   resume(afterMs = 5000) {
-    setTimeout(() => (this.paused = false), afterMs);
+    clearTimeout(this.resumeTimer);
+    this.resumeTimer = setTimeout(() => (this.paused = false), afterMs);
   }
 
   // ---------- stan ----------
@@ -387,10 +418,12 @@ export class FanManager {
       const managed = isManaged(config, profile) && this.sent.has(ch.id);
       return {
         ...ch,
-        rpm: live?.rpm ?? ch.rpm,
+        rpm: live ? live.rpm : ch.rpm,
         duty: live?.duty ?? ch.duty,
         config,
         managed,
+        sampleAt: this.lastT, hotter: this.hotter.get(ch.id),
+        sentDuty: managed ? this.sent.get(ch.id) ?? null : null,
         target: managed ? (this.targets.get(ch.id) ?? null) : null,
         sourceTemp: this.channelTemp(ch.id),
         calibration: this.cal.get(ch.id) ?? config.calibration ?? null,

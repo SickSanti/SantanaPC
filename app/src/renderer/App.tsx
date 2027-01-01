@@ -9,6 +9,7 @@ import { useLive } from './lib/live';
 import { HardwareCard } from './components/HardwareCard';
 import { TitleBar } from './components/TitleBar';
 import { Notices } from './components/Notices';
+import { Games, Insights } from './views/Games';
 import { Dashboard } from './views/Dashboard';
 import { SimpleDashboard } from './views/SimpleDashboard';
 import { Disks } from './views/Disks';
@@ -27,7 +28,7 @@ import type { OpenedPackage, OpenResult } from '../shared/package';
 import { SettingsView } from './views/SettingsView';
 import type { FanState } from '../shared/fans';
 
-type View = 'dashboard' | 'sensors' | 'disks' | 'recorder' | 'diag' | 'fans' | 'rgb' | 'audit' | 'drivers' | 'snapshots' | 'settings' | 'health' | 'setup';
+type View = 'games' | 'dashboard' | 'sensors' | 'disks' | 'recorder' | 'diag' | 'fans' | 'rgb' | 'audit' | 'drivers' | 'snapshots' | 'settings' | 'health' | 'setup';
 
 interface NavItem {
   id: View;
@@ -43,6 +44,7 @@ const GROUPS: { id: string; label: string; items: NavItem[] }[] = [
       { id: 'dashboard', label: 'Pulpit' },
       { id: 'sensors', label: 'Czujniki' },
       { id: 'fans', label: 'Wentylatory' },
+      { id: 'games', label: 'Gaming Report' },
       { id: 'rgb', label: 'Podświetlenie' },
     ],
   },
@@ -71,6 +73,7 @@ const SIMPLE_NAV: NavItem[] = [
   { id: 'dashboard', label: 'Pulpit' },
   { id: 'health', label: 'Zdrowie i problemy' },
   { id: 'fans', label: 'Wentylatory' },
+  { id: 'games', label: 'Gaming Report' },
   { id: 'rgb', label: 'Podświetlenie' },
   { id: 'setup', label: 'Konfiguracja i sterowniki' },
 ];
@@ -82,9 +85,10 @@ const ADVANCED_OF: Partial<Record<View, View>> = { health: 'diag', setup: 'audit
 const COLLAPSED_KEY = 'santana.nav.collapsed';
 
 /** Zakładki pokazujące ten komputer na żywo — w podglądzie paczki niedostępne. */
-const LIVE_ONLY = new Set<View>(['dashboard', 'sensors', 'fans', 'rgb', 'settings']);
+const LIVE_ONLY = new Set<View>(['games', 'dashboard', 'sensors', 'fans', 'rgb', 'settings']);
 
 const TITLES: Record<View, [string, string]> = {
+  games: ['Gaming Report', 'Automatyczne raporty z gier'],
   dashboard: ['Pulpit', 'Na żywo'],
   sensors: ['Czujniki', 'Wszystkie odczyty'],
   disks: ['Dyski', 'Zdrowie SMART'],
@@ -424,8 +428,9 @@ export function App() {
 
           <PreviewBoundary resetKey={`${preview ? `${preview.fileName}:${preview.pkg.exportedAt}` : 'live'}:${shownView}`}>
           <div key={preview ? `${preview.fileName}:${preview.pkg.exportedAt}` : 'live'} className="contents">
-          {shownView === 'fans' ? (
-            <Fans advanced={advanced} onAdvanced={() => setAdvanced(true)} />
+          {shownView === 'games' ? <Games /> : shownView === 'fans' ? (
+            <><Insights state={fanSt} />
+            <Fans advanced={advanced} onAdvanced={() => setAdvanced(true)} /></>
           ) : shownView === 'health' ? (
             <div className="flex flex-col gap-6">
               <Diagnostics simple advanced={false} isAdmin={preview ? true : !!status?.hello?.isAdmin} onOpenIncident={openIncident} />

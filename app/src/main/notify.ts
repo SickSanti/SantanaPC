@@ -58,7 +58,7 @@ export function fullscreenActive(): boolean {
 
 function wevt(log: string, query: string): Promise<string> {
   return new Promise((resolve) => {
-    execFile('wevtutil.exe', ['qe', log, `/q:${query}`, '/f:xml', '/c:200'], { windowsHide: true, maxBuffer: 8 << 20, timeout: 30_000 }, (err, out) =>
+    execFile('wevtutil.exe', ['qe', log, `/q:${query}`, '/f:xml', '/rd:false', '/c:200'], { windowsHide: true, maxBuffer: 8 << 20, timeout: 30_000 }, (err, out) =>
       resolve(err && !out ? '' : out),
     );
   });
@@ -68,6 +68,7 @@ export class Notifier {
   private readonly file: string;
   private log: NotifyEntry[] = [];
   private since = Date.now();
+  private record = 0;
   private timer: NodeJS.Timeout | null = null;
   private readonly sustain = new SustainTracker();
   /** część (cpu/gpu) → czas ostatniego powiadomienia i czy tamto dławienie nadal trwa */
@@ -91,6 +92,7 @@ export class Notifier {
   start() {
     // Zdarzenia sprzed uruchomienia aplikacji nie wywołują banerów — od tego jest zakładka Diagnostyka.
     this.since = Date.now();
+    this.record = 0;
     this.timer = setInterval(() => void this.pollEvents(), POLL_MS);
   }
 
@@ -156,14 +158,16 @@ export class Notifier {
     const from = this.since;
     const iso = new Date(from).toISOString();
     const q =
-      `*[System[TimeCreated[@SystemTime>'${iso}'] and (` +
+      `*[System[TimeCreated[@SystemTime>'${iso}'] and EventRecordID > ${this.record} and (` +
       "Provider[@Name='Microsoft-Windows-WHEA-Logger']" +
       " or (Provider[@Name='Display'] and EventID=4101)" +
       " or (Provider[@Name='nvlddmkm'] and EventID=153)" +
       " or (Provider[@Name='amdkmdag'] and EventID=4101)" +
       ')]]';
-    const events = parseEventXml(await wevt('System', q), 'System').filter((e) => Number.isFinite(e.time) && e.time > from);
-    if (events.length) this.since = Math.max(...events.map((e) => e.time));
+    const xml = (await wevt('System', q)).match(/<Event [\s\S]*?<\/Event>/g)?.join('') ?? '';
+    const events = parseEventXml(xml, 'System');
+    for (const match of xml.matchAll(/<EventRecordID>([0-9]+)<\/EventRecordID>/g))
+      this.record = Math.max(this.record, Number(match[1]));
 
     const whea = events.filter((e) => /WHEA/i.test(e.provider));
     const tdr = events.filter((e) => !/WHEA/i.test(e.provider));

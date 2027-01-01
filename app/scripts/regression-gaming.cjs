@@ -1,0 +1,85 @@
+const {buildSync}=require('esbuild');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {EventEmitter}=require('node:events');
+const dir=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'spc-test-'));
+function load(entry){
+  const module={exports:{}};
+  const source=buildSync({entryPoints:[entry],bundle:true,platform:'node',write:false,external:['./notify']}).outputFiles[0].text;
+  new Function('module','exports','require',source)(module,module.exports,id=>id==='./notify'?{fullscreenActive:()=>false}:require(id));
+  return module.exports;
+}
+async function run(){
+ const {Gaming}=load('src/main/gaming.ts');
+ const g=new Gaming(dir);
+ g.data.names=['demo.exe'];
+ const sample=(t,temp,running=['demo.exe'])=>g.sample(running,{t,cpu:{temp},gpu:{load:60,temp:40}},1200);
+ sample(10000,null); sample(11000,68);sample(12000,55);
+ g.alert({kind:'whea',at:12000,title:'test'});
+ sample(13000,99,[]);assert.equal(g.data.active.length,1);
+ sample(18000,99,[]);assert.equal(g.data.active.length,0);
+ const saved=new Gaming(dir).data.history[0];
+ assert.equal(saved.peakCpu,68);assert.equal(saved.peakRpm,1200);assert.equal(saved.alarms.length,1);
+ assert.equal(saved.load/saved.samples,60);
+ console.log('OK: session, missing sensors, alerts, history');
+ const detectorModule={exports:{}};
+ const detectorSource=buildSync({entryPoints:['src/main/detect-game.ts'],bundle:true,platform:'node',write:false,external:['koffi']}).outputFiles[0].text;
+ new Function('module','exports','require',detectorSource)(detectorModule,detectorModule.exports,require);
+ const {Detector,foregroundApp}=detectorModule.exports;
+ const detector=new Detector();
+ const active=(path)=>({path,width:1920,height:1080});
+ const steam=active('D:/SteamLibrary/steamapps/common/Test/TestGame.exe');
+ assert.deepEqual(detector.detect(null,1000,steam),[]);
+ assert.deepEqual(detector.detect(null,3000,steam),['testgame.exe']);
+ const auto=new Gaming(dir);
+ const measure=(t,running,detected)=>auto.sample(running,{t,cpu:{temp:50},gpu:{load:65,temp:60}},1300,detected);
+ measure(3000,[],['testgame.exe']);
+ assert.deepEqual(auto.watchList(),['demo.exe','testgame.exe']);
+ measure(10000,['testgame.exe'],[]);
+ assert.equal(auto.data.active.length,1);
+ measure(16000,[],[]);
+ assert.equal(auto.data.active.length,0);
+ assert.equal(auto.data.history[0].name,'testgame.exe');
+ assert.equal(auto.data.history[0].end,10000);
+ assert.deepEqual(detector.detect({gpu:[{name:'cs2.exe',value:35}]},17000,null),['cs2.exe']);
+ for(const name of ['chrome.exe','wallpaper64.exe','GameLauncher.exe','LeagueClientUx.exe','vlc.exe']){
+   for(const t of [18000,28000]) assert.deepEqual(detector.detect({gpu:[{name,value:60}]},t,active('D:/Games/'+name)),[]);
+ }
+ const unknown=active('D:/Another/title.exe');
+ const top={gpu:[{name:'title.exe',value:32}]};
+ assert.deepEqual(detector.detect(top,30000,unknown),[]);
+ assert.deepEqual(detector.detect(top,40000,unknown),['title.exe']);
+ console.log('OK: library, GPU, Alt+Tab, process exit, exclusions; native path available:',Boolean(foregroundApp()?.path));
+ const {FanManager}=load('src/main/fans.ts');
+ const mock=new EventEmitter();
+ mock.send=()=>false;
+ const f=new FanManager(dir,mock,()=>{},()=>{});
+ mock.emit('fans',{channels:[{id:'a',min:0,max:100,kind:'board'}]});
+ f.calibrate('a');assert.equal(f.state().channels[0].calibration.phase,'error');
+ f.cfg={profile:'balanced',channels:{a:{role:'cpu'}}}; f.smooth.set('a',{eff:60});
+ f.control();assert.equal(f.sent.size,0);
+ mock.send=()=>true; f.control();assert.equal(f.sent.size,1);
+ f.release();f.resume(10);f.release();
+ await new Promise(resolve=>setTimeout(resolve,30));assert.equal(f.paused,true);
+ f.calibrate('a');mock.emit('calibration',{id:'a',phase:'running'});
+ assert.equal(f.pendingCal.size,0);
+ console.log('OK: calibration, reconnect, suspend');
+ const mod={exports:{}};
+ const src=buildSync({entryPoints:['src/main/notify.ts'],bundle:true,platform:'node',write:false,external:['./settings','./toast','koffi']}).outputFiles[0].text;
+ const stamp=new Date().toISOString();
+ const xml=Array.from({length:201},(_,i)=>'<Event xmlns="x"><System><EventRecordID>'+(i+1)+'</EventRecordID><Provider Name="Microsoft-Windows-WHEA-Logger"/><TimeCreated SystemTime="'+stamp+'"/></System></Event>');
+ const fake={execFile:(_,args,opts,cb)=>{
+   const start=Number(/EventRecordID > (\d+)/.exec(args[2])[1]);
+   cb(null,xml.slice(start,start+200).join(''));
+ }};
+ new Function('module','exports','require',src)(mod,mod.exports,id=>id==='node:child_process'?fake:id.startsWith('.')?{}:require(id));
+ const n=new mod.exports.Notifier(dir,()=>{});
+ const alerts=[];
+ n.post=(kind,title,body)=>alerts.push(body);
+ await n.pollEvents();assert.equal(n.record,200);
+ await n.pollEvents();assert.equal(n.record,201);
+ await n.pollEvents();assert.equal(alerts.length,2);
+ assert.match(alerts[0],/^200 /);
+ console.log('OK: 201 simultaneous events in two batches, no duplicates');
+}
+run().catch(e=>{console.error(e);process.exitCode=1});

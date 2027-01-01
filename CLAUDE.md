@@ -242,3 +242,12 @@ Po każdym etapie podaj użytkownikowi konkretne kroki testu.
 - U użytkownika: chłodzenie CPU (3 wentylatory) + wentylator obudowy = ARGB 2; ARGB 1 nic nie świeci; zapisane w płycie i RAM na stałe `#20A0FF`. Liczba diod ARGB 2 do ustawienia w zakładce.
 - Test UI bez zainstalowanej wersji: profil `D:\SantanaPC-cache\rgb-test-profile` (`electron . --user-data-dir=…`). Nie uruchamiać dwóch sidecarów w trybie pełnym naraz przy operacjach na RAM.
 - Od 1.3.1 `colorOrder` domyślnie `AUTO`: kolejność ramek per-LED wg bitu RGSwap złącza (bit → R,G,B, brak → G,R,B). W 1.3.0 domyślne GRB dawało fiolet zamiast niebieskiego (potwierdzone u użytkownika: ręczne RGB naprawia). Zapisane 'GRB' bez `colorOrderV: 2` jest migrowane na AUTO.
+
+## Gaming Report i Fan Insights (2027-01-01, wydane jako 1.4.1)
+- Napisane przez Astrę jako lokalna 1.4.0 (nigdy niepublikowana), sprawdzone i poprawione przed wydaniem. Protokół bez zmian (v9).
+- `main/detect-game.ts` (`Detector`): okno na wierzchu (koffi, tylko ścieżka i rozmiar; ścieżka nigdy nie jest zapisywana) + lista znanych gier / katalog biblioteki (1,5 s) albo GPU ≥ 12% (8 s); `ignore` = programy, które nie są grami. Znane gry bez dostępu do ścieżki są rozpoznawane z `top.gpu`.
+- `main/gaming.ts` (`Gaming`): sesje w `gaming.json` (30), koniec 5 s po zniknięciu procesu. Zapis także przy uśpieniu, zamykaniu i `session-end` (`stopGaming`); po `quitting` próbki nie otwierają nowych sesji. Lista `watch` idzie przez `FanManager.watchGames` (jedyne miejsce wysyłające `watch`).
+- `renderer/views/Games.tsx`: `Games` (raporty) i `Insights` (panel w Wentylatorach).
+- Kalibracja: brak potwierdzenia po 20 s (pierwszy pomiar ok. 7 s, na złączu bez wcześniejszych obrotów ok. 12 s, więc 10 s dawało fałszywy błąd).
+- `notify.ts`: zdarzenia wybierane po `EventRecordID`, partie po 200 od najstarszych.
+- Test: `node scripts/regression-gaming.cjs` (w `app/`). Do sprawdzenia u użytkownika: prawdziwa gra, Alt+Tab, panel po wybudzeniu.

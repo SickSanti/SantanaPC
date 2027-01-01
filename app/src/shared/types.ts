@@ -215,6 +215,8 @@ export interface SantanaApi {
   deleteIncident(id: string): Promise<void>;
   saveTestIncident(): Promise<IncidentSummary | null>;
   onIncident(cb: (i: IncidentSummary) => void): () => void;
+  gameData(): Promise<import('../main/gaming').GameData>;
+  gameNames(names:string[]):Promise<void>;
   fansGet(): Promise<FanState | null>;
   onFans(cb: (s: FanState) => void): () => void;
   fansSetProfile(p: FanProfile): void;

@@ -184,6 +184,9 @@ export function sanitizeCurve(pts: unknown): CurvePoint[] | null {
 // ---------- stan dla interfejsu ----------
 
 export interface FanView extends FanChannel {
+  sampleAt?: number;
+  hotter?: string;
+  sentDuty?: number | null;
   config: ChannelConfig;
   managed: boolean;
   /** Moc wyliczona z krzywej (gdy sterowany). */
